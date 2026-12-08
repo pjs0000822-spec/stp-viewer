@@ -7,6 +7,7 @@ export type StdView = 'front' | 'top' | 'right' | 'iso';
 const BACKGROUND = 0xeceff3;
 const DEFAULT_GRAY: [number, number, number] = [0.72, 0.74, 0.78];
 const FIT_MARGIN = 1.12;
+const ASPECT_REFIT = 1.3; // 화면 비율이 이만큼 바뀌면 다시 맞춤
 
 /** 직교 투영 3D 화면. Z가 위쪽. 변화가 있을 때만 다시 그린다. */
 export class Viewer {
@@ -23,6 +24,7 @@ export class Viewer {
   private width = 1;
   private height = 1;
   private pending = false;
+  private readonly renderListeners: (() => void)[] = [];
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -35,6 +37,9 @@ export class Viewer {
     const light = new THREE.DirectionalLight(0xffffff, 2.2);
     light.position.set(0.4, 0.6, 1); // 카메라 기준: 카메라와 함께 움직인다
     this.camera.add(light);
+    // target이 장면에 없으면 방향이 갱신되지 않는다: 카메라 앞(0,0,-1)에 붙여 함께 움직인다
+    light.target.position.set(0, 0, -1);
+    this.camera.add(light.target);
     this.setOrientation('iso');
     if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => this.resize()).observe(canvas);
     this.resize();
@@ -134,7 +139,13 @@ export class Viewer {
     requestAnimationFrame(() => {
       this.pending = false;
       this.renderer.render(this.scene, this.camera);
+      for (const f of this.renderListeners) f();
     });
+  }
+
+  /** 다시 그릴 때마다(카메라가 바뀌었을 수 있음) 불린다. 화면 위 글자 위치 갱신용 */
+  onRender(f: () => void): void {
+    this.renderListeners.push(f);
   }
 
   rotateBy(dx: number, dy: number): void {
@@ -163,7 +174,11 @@ export class Viewer {
     this.halfHeight = Math.min(hi, Math.max(lo, this.halfHeight / factor));
     this.updateCamera();
     const after = this.rayAt(cx, cy).origin;
-    this.target.set(this.target.x + before[0] - after[0], this.target.y + before[1] - after[1], this.target.z + before[2] - after[2]);
+    // 두 원점은 깊이가 다른 near 평면 위에 있으므로 보는 방향 성분은 버린다: target의 깊이는 그대로
+    const delta = new THREE.Vector3(before[0] - after[0], before[1] - after[1], before[2] - after[2]);
+    const view = new THREE.Vector3(0, 0, -1).applyQuaternion(this.quat);
+    delta.addScaledVector(view, -delta.dot(view));
+    this.target.add(delta);
     this.updateCamera();
   }
 
@@ -182,11 +197,15 @@ export class Viewer {
 
   private resize(): void {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const oldAspect = this.width / this.height;
     this.width = Math.max(1, this.canvas.clientWidth);
     this.height = Math.max(1, this.canvas.clientHeight);
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(this.width, this.height, false);
-    this.updateCamera();
+    const ratio = this.width / this.height / oldAspect;
+    // 핸드폰을 돌리는 것처럼 비율이 크게 바뀌면 형상이 화면 밖으로 나가지 않게 다시 맞춘다
+    if (this.width > 1 && this.height > 1 && (ratio > ASPECT_REFIT || ratio < 1 / ASPECT_REFIT)) this.fit();
+    else this.updateCamera();
   }
 
   private updateCamera(): void {
