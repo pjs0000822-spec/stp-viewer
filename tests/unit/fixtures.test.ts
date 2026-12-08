@@ -74,6 +74,35 @@ describe('block.step', () => {
     expect(v['거리'].approx).toBe(false);
   });
 
+  test('block: 구멍 (30,40) 위 가장자리(원 모서리) + 구멍 (90,40) 벽 z=10 → 60.00, 정확', async () => {
+    const ctx = await loadFixture('block.step');
+    const rim = pickEdgeNear(ctx, [34, 40, 25]);
+    const wall = pickFaceNear(ctx, [94, 40, 10]);
+    expect(rim.type).toBe('edge');
+    expect(wall.type).toBe('face');
+    for (const r of [measureDistance(ctx, rim, wall), measureDistance(ctx, wall, rim)]) {
+      const v = values(r);
+      expect(Math.abs(v['거리'].value - 60)).toBeLessThanOrEqual(0.01);
+      expect(v['거리'].approx).toBe(false);
+      expect(Math.abs(v['ΔZ'].value)).toBeLessThanOrEqual(0.01);
+    }
+  });
+
+  test('block: 구멍 (30,40) 벽 + 옆면 X=0 → 30.00, 정확', async () => {
+    const ctx = await loadFixture('block.step');
+    const v = values(measureDistance(ctx, pickFaceNear(ctx, [34, 40, 12.5]), pickFaceNear(ctx, [0, 20, 5])));
+    expect(Math.abs(v['거리'].value - 30)).toBeLessThanOrEqual(0.01);
+    expect(v['거리'].approx).toBe(false);
+  });
+
+  test('block: 꼭짓점 (0,5,25) + 반대편 면 X=120 → 120.00, 정확', async () => {
+    const ctx = await loadFixture('block.step');
+    const vertex = { part: 0, type: 'vertex' as const, point: [0, 5, 25] as Vec3 };
+    const v = values(measureDistance(ctx, vertex, pickFaceNear(ctx, [120, 40, 3])));
+    expect(Math.abs(v['거리'].value - 120)).toBeLessThanOrEqual(0.01);
+    expect(v['거리'].approx).toBe(false);
+  });
+
   test('block: 윗면 (10,10,25)에서 두께 → 25.00, approx false', async () => {
     const ctx = await loadFixture('block.step');
     const v = values(measureThickness(ctx, pickFaceNear(ctx, [10, 10, 25])));

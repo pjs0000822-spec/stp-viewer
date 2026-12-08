@@ -9,7 +9,7 @@ import { measureLength } from '../../src/measure/length';
 import { measureAngle } from '../../src/measure/angle';
 import { measureMass } from '../../src/measure/mass';
 import { makeBox, makeCylinder, makeOpenSquare, makeTube } from '../helpers/shapes';
-import { makeCylinderPatch, transformPart } from '../helpers/patches';
+import { makeCylinderPatch, makeSpherePatch, transformPart } from '../helpers/patches';
 
 const ctxOf = (...parts: Part[]): ModelCtx => makeContext({ parts } as Model);
 
@@ -99,6 +99,139 @@ describe('거리', () => {
     const r = measureDistance(ctx, edgeBetween(ctx, 0, 0, 1), vertexPick(0, [0, 0, 10]));
     expect(val(r, '거리').value).toBeCloseTo(10, 6);
     expect(val(r, '거리').approx).toBe(false);
+  });
+
+  /** 거리·ΔX/ΔY/ΔZ가 그린 선(anchors) 두 점과 맞는지, 모든 값의 approx가 같은지 */
+  function expectConsistent(r: MeasureResult, approx: boolean) {
+    if (!r.ok) throw new Error(r.reason);
+    const [a, b] = r.anchors as [Vec3, Vec3];
+    expect(r.anchors.length).toBe(2);
+    expect(val(r, '거리').value).toBeCloseTo(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), 9);
+    expect(val(r, 'ΔX').value).toBeCloseTo(Math.abs(b[0] - a[0]), 9);
+    expect(val(r, 'ΔY').value).toBeCloseTo(Math.abs(b[1] - a[1]), 9);
+    expect(val(r, 'ΔZ').value).toBeCloseTo(Math.abs(b[2] - a[2]), 9);
+    expect(values(r).every((v) => v.approx === approx)).toBe(true);
+  }
+  const dist = (r: MeasureResult) => val(r, '거리').value;
+  // 원통: 축 Z, 원점. 면 0 옆면, 1 아래 원판, 2 위 원판. 모서리 (0,1) = z=0 원, (0,2) = z=25 원
+  const cyl = () => makeCylinder(4, 25, 48);
+  // 상자 2×3×4를 x=30 으로 옮김: -X 면(면 0)이 x=30
+  const boxAt30 = () => transformPart(makeBox(2, 3, 4), [0, 0, 1], 0, [30, 0, 0]);
+
+  describe('R12: 축=직선, 원 모서리=중심점, 수직 거리', () => {
+    test('꼭짓점 ↔ 평면 → 수직 거리, 정확 (찍은 곳과 무관)', () => {
+      const ctx = ctxOf(makeBox(2, 3, 4));
+      const r = measureDistance(ctx, vertexPick(0, [0, 0, 0]), facePick(ctx, 0, 1, [2, 2.5, 3.5]));
+      expect(dist(r)).toBeCloseTo(2, 9);
+      expectConsistent(r, false);
+      if (r.ok) expect(r.anchors).toEqual([[0, 0, 0], [2, 0, 0]]);
+      // 순서를 바꿔도 같은 값, 선은 평면 쪽에서 시작
+      const r2 = measureDistance(ctx, facePick(ctx, 0, 1, [2, 0.5, 0.5]), vertexPick(0, [0, 0, 0]));
+      expect(dist(r2)).toBeCloseTo(2, 9);
+      expectConsistent(r2, false);
+      if (r2.ok) expect(r2.anchors).toEqual([[2, 0, 0], [0, 0, 0]]);
+    });
+
+    test('원 모서리(중심) ↔ 평행 원통 축 (구멍 가장자리 + 다른 구멍 벽) → 60, 정확', () => {
+      const b = transformPart(cyl(), [0, 0, 1], 0, [60, 0, 0]);
+      const ctx = ctxOf(cyl(), b);
+      // 위 원 중심 (0,0,25), 다른 원통 벽은 z=3 에서 찍음
+      const r = measureDistance(ctx, edgeBetween(ctx, 0, 0, 2), facePick(ctx, 1, 0, [56, 0, 3]));
+      expect(dist(r)).toBeCloseTo(60, 6);
+      expectConsistent(r, false);
+      if (r.ok) expect(r.anchors[1]![2]).toBeCloseTo(25, 6); // 축 위 발은 원 중심 높이
+    });
+
+    test('꼭짓점 ↔ 원통 축 → 축까지 수직 거리, 정확', () => {
+      const ctx = ctxOf(cyl());
+      const r = measureDistance(ctx, facePick(ctx, 0, 0, [4, 0, 20]), vertexPick(0, [10, 0, 3]));
+      expect(dist(r)).toBeCloseTo(10, 6);
+      expectConsistent(r, false);
+    });
+
+    test('원통 축 ↔ 평행한 평면 (구멍 벽 + 옆면) → 30, 정확', () => {
+      const ctx = ctxOf(cyl(), boxAt30());
+      const r = measureDistance(ctx, facePick(ctx, 0, 0, [4, 0, 20]), facePick(ctx, 1, 0, [30, 2, 1]));
+      expect(dist(r)).toBeCloseTo(30, 6);
+      expectConsistent(r, false);
+      const r2 = measureDistance(ctx, facePick(ctx, 1, 0, [30, 2, 1]), facePick(ctx, 0, 0, [-4, 0, 3]));
+      expect(dist(r2)).toBeCloseTo(30, 6);
+      expectConsistent(r2, false);
+    });
+
+    test('원통 축 ↔ 평행한 원통 축 → 축 사이 거리, 정확', () => {
+      const ctx = ctxOf(cyl(), transformPart(cyl(), [0, 0, 1], 0, [30, 40, 0]));
+      const r = measureDistance(ctx, facePick(ctx, 0, 0, [4, 0, 20]), facePick(ctx, 1, 0, [34, 40, 2]));
+      expect(dist(r)).toBeCloseTo(50, 6);
+      expectConsistent(r, false);
+    });
+
+    test('원통 축 ↔ 평행하지 않은 축이나 평면 → 찍은 곳에 따른 값이라 약', () => {
+      const ctx = ctxOf(cyl(), transformPart(cyl(), [0, 1, 0], Math.PI / 2, [30, 0, 10]), boxAt30());
+      expectConsistent(measureDistance(ctx, facePick(ctx, 0, 0, [4, 0, 20]), facePick(ctx, 1, 0)), true);
+      // 상자 +Z 면(면 5)은 축에 수직 → 평행 아님
+      expectConsistent(measureDistance(ctx, facePick(ctx, 0, 0, [4, 0, 20]), facePick(ctx, 2, 5)), true);
+    });
+
+    test('평행한 직선 모서리 둘 → 직선 사이 거리, 정확 (찍은 높이와 무관)', () => {
+      const ctx = ctxOf(makeBox(2, 3, 4));
+      const a = { ...edgeBetween(ctx, 0, 0, 2), point: [0, 0, 1] as Vec3 }; // x=0,y=0 Z 방향
+      const b = { ...edgeBetween(ctx, 0, 1, 3), point: [2, 3, 3.5] as Vec3 }; // x=2,y=3 Z 방향
+      const r = measureDistance(ctx, a, b);
+      expect(dist(r)).toBeCloseTo(Math.hypot(2, 3), 9);
+      expectConsistent(r, false);
+      if (r.ok) expect(r.anchors[1]![2]).toBeCloseTo(1, 9);
+    });
+
+    test('직선 모서리 ↔ 평행한 평면 → 수직 거리, 정확', () => {
+      const ctx = ctxOf(makeBox(2, 3, 4));
+      const e = { ...edgeBetween(ctx, 0, 0, 2), point: [0, 0, 1] as Vec3 };
+      const r = measureDistance(ctx, e, facePick(ctx, 0, 1, [2, 2.5, 3.5]));
+      expect(dist(r)).toBeCloseTo(2, 9);
+      expectConsistent(r, false);
+    });
+
+    test('직선 모서리 ↔ 평행한 원통 축 → 정확', () => {
+      const ctx = ctxOf(cyl(), boxAt30());
+      const e = { ...edgeBetween(ctx, 1, 0, 2), point: [30, 0, 1] as Vec3 }; // x=30,y=0 Z 방향
+      const r = measureDistance(ctx, facePick(ctx, 0, 0, [4, 0, 20]), e);
+      expect(dist(r)).toBeCloseTo(30, 6);
+      expectConsistent(r, false);
+    });
+
+    test('직선 모서리 ↔ 평행하지 않은 평면, 직선 모서리 ↔ 꼭짓점 → 약', () => {
+      const ctx = ctxOf(makeBox(2, 3, 4));
+      const e = { ...edgeBetween(ctx, 0, 0, 2), point: [0, 0, 1] as Vec3 };
+      expectConsistent(measureDistance(ctx, e, facePick(ctx, 0, 5)), true);
+      expectConsistent(measureDistance(ctx, e, vertexPick(0, [2, 3, 4])), true);
+      // 평행하지 않은 두 직선 모서리
+      expectConsistent(measureDistance(ctx, e, edgeBetween(ctx, 0, 0, 4)), true);
+    });
+
+    test('평행하지 않은 두 평면 → 찍은 두 점, 약', () => {
+      const ctx = ctxOf(makeBox(2, 3, 4));
+      const r = measureDistance(ctx, facePick(ctx, 0, 0, [0, 1, 1]), facePick(ctx, 0, 5, [1, 1, 4]));
+      expect(dist(r)).toBeCloseTo(Math.hypot(1, 3), 9);
+      expectConsistent(r, true);
+    });
+
+    test('원 중심 ↔ 평면, 원 중심 ↔ 꼭짓점 → 정확', () => {
+      const ctx = ctxOf(cyl(), boxAt30());
+      const r = measureDistance(ctx, edgeBetween(ctx, 0, 0, 2), facePick(ctx, 1, 0, [30, 2, 1]));
+      expect(dist(r)).toBeCloseTo(30, 6);
+      expectConsistent(r, false);
+      expectConsistent(measureDistance(ctx, edgeBetween(ctx, 0, 0, 1), vertexPick(1, [30, 0, 0])), false);
+    });
+
+    test('곡면(기타) 위 점 ↔ 평면 → 수직 거리지만 약', () => {
+      const sphere = makeSpherePatch(10, Math.PI / 2, 0.2, 1.2, 12);
+      const ctx = ctxOf(sphere, boxAt30());
+      const p: Vec3 = [8, 2, 4];
+      const r = measureDistance(ctx, facePick(ctx, 0, 0, p), facePick(ctx, 1, 0, [30, 2, 1]));
+      expect(dist(r)).toBeCloseTo(22, 9);
+      expectConsistent(r, true);
+      expectConsistent(measureDistance(ctx, facePick(ctx, 0, 0, p), vertexPick(1, [30, 0, 0])), true);
+    });
   });
 
   test('same pick twice: 같은 꼭짓점 두 번 → ok, 거리 0', () => {
