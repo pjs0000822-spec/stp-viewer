@@ -348,3 +348,23 @@ test('읽는 중에 다른 파일을 열면 이전 읽기는 조용히 취소되
   await expect(page.getByTestId('result-bbox')).toHaveText('전체 50.00 × 28.87 × 20.00 mm');
   await expect(page.getByTestId('error-banner')).toBeHidden();
 });
+
+test('측정 계산이 예외를 던지면 "측정할 수 없습니다"를 보이고 다음 측정은 된다', async ({ page }) => {
+  await start(page);
+  await tool(page, 'thickness');
+  await page.evaluate(() => {
+    const pc = (window as any).__stp.ctx.parts[0];
+    (window as any).__orig = pc.faceClass;
+    pc.faceClass = () => {
+      throw new RangeError('test');
+    };
+  });
+  await tapAt(page, [60, 60, 25]);
+  await expect(result(page)).toHaveText('측정할 수 없습니다');
+  expect(await annotationCount(page)).toBe(0);
+  await page.evaluate(() => {
+    (window as any).__stp.ctx.parts[0].faceClass = (window as any).__orig;
+  });
+  await tapAt(page, [60, 60, 25]);
+  await expect(result(page)).toHaveText('두께 25.00 mm');
+});

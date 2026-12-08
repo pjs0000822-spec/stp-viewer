@@ -211,3 +211,15 @@ test('정확한 R50 조각(20°, float64): cylinder, 반지름 1e-6 이내', () 
   expect(c.kind).toBe('cylinder');
   if (c.kind === 'cylinder') expect(Math.abs(c.radius - 50)).toBeLessThan(1e-6);
 });
+
+test('삼각형이 아주 많은 면(20만 개)도 스택 넘침 없이 평면으로 판정', () => {
+  const n = 320;
+  const pos: number[] = [], idx: number[] = [];
+  for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) pos.push(i, j, 5);
+  const id = (i: number, j: number) => j * (n + 1) + i;
+  for (let j = 0; j < n; j++)
+    for (let i = 0; i < n; i++) idx.push(id(i, j), id(i + 1, j), id(i + 1, j + 1), id(i, j), id(i + 1, j + 1), id(i, j + 1));
+  const part = { name: 'big', positions: new Float64Array(pos), indices: new Uint32Array(idx), faces: [{ first: 0, last: idx.length / 3 - 1 }], color: null };
+  expect(idx.length / 3).toBeGreaterThan(200000);
+  expect(classifyFace(part, 0).kind).toBe('plane');
+});

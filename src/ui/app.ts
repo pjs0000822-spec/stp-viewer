@@ -37,6 +37,8 @@ const PICK_KINDS: Record<Tool, PickKinds> = {
   mass: 'face',
 };
 
+const MEASURE_FAILED = '측정할 수 없습니다';
+
 const STORE_KEY = 'stp-viewer:material';
 
 function loadMaterial(): { id: string; custom: string } | null {
@@ -230,10 +232,20 @@ export function createApp(root: HTMLElement) {
     gestureLog.push(e);
     if (gestureLog.length > 500) gestureLog.splice(0, gestureLog.length - 500); // 테스트용 기록이 끝없이 쌓이지 않게
   };
+  /** 고르고 측정한다. 계산 중 예외가 나도 조용히 멈추지 않고 이유를 보인다 */
+  const commitAt = (x: number, y: number) => {
+    try {
+      commit(pickScreen(x, y));
+    } catch {
+      resetPicks();
+      results.setMeasure(MEASURE_FAILED);
+    }
+  };
+
   attachGestures(canvas, viewer, () => measuring, {
     onTap: (x, y) => {
       log({ type: 'tap', x, y });
-      commit(pickScreen(x, y));
+      commitAt(x, y);
     },
     onAimMove: (x, y) => {
       log({ type: 'aimMove', x, y });
@@ -241,14 +253,18 @@ export function createApp(root: HTMLElement) {
       if (aimFrame) return;
       aimFrame = requestAnimationFrame(() => {
         aimFrame = 0;
-        if (aim) annotations.setHighlight(ctx, pickScreen(aim.x, aim.y));
+        try {
+          if (aim) annotations.setHighlight(ctx, pickScreen(aim.x, aim.y));
+        } catch {
+          annotations.setHighlight(null, null); // 강조만 못 할 뿐, 떼면 commitAt이 이유를 보인다
+        }
       });
     },
     onAimEnd: (x, y) => {
       log({ type: 'aimEnd', x, y });
       cancelAimFrame();
       aim = null;
-      commit(pickScreen(x, y));
+      commitAt(x, y);
     },
     onAimCancel: () => {
       log({ type: 'aimCancel', x: NaN, y: NaN });

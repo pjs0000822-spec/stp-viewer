@@ -56,28 +56,30 @@ function basis(n: Vec3): [Vec3, Vec3] {
   return [u, cross(n, u)];
 }
 
-/** 3x3 선형계 (부분 피벗 가우스 소거). 특이하면 null */
-function solve3(A: number[][], b: number[]): Vec3 | null {
+/** n×n 선형계 (부분 피벗 가우스 소거). 피벗이 rel·(최대 |성분|)보다 작으면 특이로 보고 null */
+function solveN(A: number[][], b: number[], rel = 1e-14): number[] | null {
+  const n = b.length;
   const m = A.map((r, i) => [...r, b[i]]);
-  const big = Math.max(...A.flat().map(Math.abs));
+  let big = 0;
+  for (const r of A) for (const x of r) big = Math.max(big, Math.abs(x));
   if (!(big > 0)) return null;
-  for (let c = 0; c < 3; c++) {
+  for (let c = 0; c < n; c++) {
     let p = c;
-    for (let r = c + 1; r < 3; r++) if (Math.abs(m[r][c]) > Math.abs(m[p][c])) p = r;
-    if (Math.abs(m[p][c]) < 1e-12 * big) return null;
+    for (let r = c + 1; r < n; r++) if (Math.abs(m[r][c]) > Math.abs(m[p][c])) p = r;
+    if (Math.abs(m[p][c]) < rel * big) return null;
     [m[c], m[p]] = [m[p], m[c]];
-    for (let r = c + 1; r < 3; r++) {
+    for (let r = c + 1; r < n; r++) {
       const f = m[r][c] / m[c][c];
-      for (let k = c; k < 4; k++) m[r][k] -= f * m[c][k];
+      for (let k = c; k <= n; k++) m[r][k] -= f * m[c][k];
     }
   }
-  const x = [0, 0, 0];
-  for (let r = 2; r >= 0; r--) {
-    let s = m[r][3];
-    for (let k = r + 1; k < 3; k++) s -= m[r][k] * x[k];
+  const x = new Array(n).fill(0);
+  for (let r = n - 1; r >= 0; r--) {
+    let s = m[r][n];
+    for (let k = r + 1; k < n; k++) s -= m[r][k] * x[k];
     x[r] = s / m[r][r];
   }
-  return x as Vec3;
+  return x;
 }
 
 interface Circle2 { cx: number; cy: number; r: number }
@@ -113,7 +115,7 @@ function kasa(pts: [number, number][]): Circle2 | null {
       b[i] -= row[i] * z;
     }
   }
-  const sol = solve3(A, b);
+  const sol = solveN(A, b, 1e-12);
   if (!sol) return null;
   const [D, E, F] = sol;
   const r2 = (D * D + E * E) / 4 - F;
@@ -168,7 +170,8 @@ export function classifyFace(part: Part, face: number): FaceClass {
   const { verts, tris } = faceData(part, face);
   if (verts.length < 3 || tris.length === 0) return OTHER;
   const tol = tolerance(verts);
-  const maxArea = Math.max(...tris.map((t) => t.area));
+  let maxArea = 0; // Math.max(...배열)은 큰 면에서 스택을 넘친다
+  for (const t of tris) if (t.area > maxArea) maxArea = t.area;
   // 크기에 비해 너무 가는 삼각형은 법선이 불안정하므로 방향 판정에서 뺀다
   const good = tris.filter((t) => t.area > 1e-12 * maxArea);
 
@@ -214,31 +217,6 @@ export function classifyFace(part: Part, face: number): FaceClass {
     sweep: faceSweep(angles),
     length: hi - lo,
   };
-}
-
-/** n×n 선형계 (부분 피벗 가우스 소거). 특이하면 null */
-function solveN(A: number[][], b: number[]): number[] | null {
-  const n = b.length;
-  const m = A.map((r, i) => [...r, b[i]]);
-  const big = Math.max(...A.flat().map(Math.abs));
-  if (!(big > 0)) return null;
-  for (let c = 0; c < n; c++) {
-    let p = c;
-    for (let r = c + 1; r < n; r++) if (Math.abs(m[r][c]) > Math.abs(m[p][c])) p = r;
-    if (Math.abs(m[p][c]) < 1e-14 * big) return null;
-    [m[c], m[p]] = [m[p], m[c]];
-    for (let r = c + 1; r < n; r++) {
-      const f = m[r][c] / m[c][c];
-      for (let k = c; k <= n; k++) m[r][k] -= f * m[c][k];
-    }
-  }
-  const x = new Array(n).fill(0);
-  for (let r = n - 1; r >= 0; r--) {
-    let s = m[r][n];
-    for (let k = r + 1; k < n; k++) s -= m[r][k] * x[k];
-    x[r] = s / m[r][r];
-  }
-  return x;
 }
 
 /**
