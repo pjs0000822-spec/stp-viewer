@@ -14,8 +14,8 @@ export type EdgeClass =
 export const FULL_SWEEP = 2 * Math.PI - 0.02;
 
 const TWO_PI = 2 * Math.PI;
-/** 반지름 표준 불확도 σr = tol·√C[r,r] (C = (JᵀJ)⁻¹) 가 이보다 크면 반지름을 정확값으로 볼 수 없다 (mm) */
-const MAX_RADIUS_SIGMA = 0.005;
+/** 3·σr 가 이보다 크면 반지름을 정확값으로 볼 수 없다 (mm). σr 은 radiusUncertain 참고 */
+const MAX_RADIUS_3SIGMA = 0.005;
 const OTHER = { kind: 'other' } as const;
 
 /**
@@ -24,9 +24,23 @@ const OTHER = { kind: 'other' } as const;
  * 비스듬히 잘린 큰 원통(타원)이나 원뿔이 정확값으로 통과하지 않는다.
  */
 function tolerance(points: Vec3[]): number {
+  return 0.004 + float32Noise(points);
+}
+
+/** 큰 좌표에서의 float32 반올림 크기 = 4·2^-24·(최대 |좌표|) */
+function float32Noise(points: Vec3[]): number {
   let m = 0;
   for (const p of points) m = Math.max(m, Math.abs(p[0]), Math.abs(p[1]), Math.abs(p[2]));
-  return 0.004 + 4 * 2 ** -24 * m;
+  return 4 * 2 ** -24 * m;
+}
+
+/**
+ * 반지름이 잘 정해지지 않았는가 (좁은 원호 등).
+ * σ_point = max(실제 잔차 RMS, float32 반올림, 1e-5 mm), σr = σ_point·√C[r,r] (C = (JᵀJ)⁻¹), 3·σr > 0.005 mm 이면 true.
+ */
+function radiusUncertain(points: Vec3[], sumSq: number, crr: number): boolean {
+  const sigmaPoint = Math.max(Math.sqrt(sumSq / points.length), float32Noise(points), 1e-5);
+  return !(3 * sigmaPoint * Math.sqrt(crr) <= MAX_RADIUS_3SIGMA);
 }
 
 function centroid(points: Vec3[]): Vec3 {
@@ -176,20 +190,22 @@ export function classifyFace(part: Part, face: number): FaceClass {
   const fit = fitCylinder(verts, vectors[0]);
   if (!fit) return OTHER;
   const { axis, center, r, crr } = fit;
-  // 좁은 원호에서는 잔차가 작아도 반지름이 잘 정해지지 않는다
-  if (tol * Math.sqrt(crr) > MAX_RADIUS_SIGMA) return OTHER;
   const [u, v] = basis(axis);
-  let lo = Infinity, hi = -Infinity;
+  let lo = Infinity, hi = -Infinity, sumSq = 0;
   const angles: number[] = [];
   for (const p of verts) {
     const d = sub(p, center);
     const h = dot(d, axis);
     const x = dot(d, u), y = dot(d, v);
-    if (Math.abs(Math.hypot(x, y) - r) >= tol) return OTHER;
+    const res = Math.hypot(x, y) - r;
+    if (Math.abs(res) >= tol) return OTHER;
+    sumSq += res * res;
     angles.push(Math.atan2(y, x));
     if (h < lo) lo = h;
     if (h > hi) hi = h;
   }
+  // 좁은 원호에서는 잔차가 작아도 반지름이 잘 정해지지 않는다
+  if (radiusUncertain(verts, sumSq, crr)) return OTHER;
   return {
     kind: 'cylinder',
     axisPoint: add(center, scale(axis, lo)), // 면의 축 방향 시작점
@@ -329,14 +345,16 @@ export function fitCircle(points: Vec3[], closed = false): EdgeClass {
   if (!c) return OTHER;
   const angles: number[] = [];
   const JTJ = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  let sumSq = 0;
   for (const [x, y] of pts2) {
     const rho = Math.hypot(x - c.cx, y - c.cy);
     if (Math.abs(rho - c.r) >= tol || rho === 0) return OTHER;
+    sumSq += (rho - c.r) ** 2;
     angles.push(Math.atan2(y - c.cy, x - c.cx));
     const J = [-(x - c.cx) / rho, -(y - c.cy) / rho, -1]; // 변수: 중심 x, y, 반지름
     for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) JTJ[i][j] += J[i] * J[j];
   }
-  if (tol * Math.sqrt(radiusVariance(JTJ)) > MAX_RADIUS_SIGMA) return OTHER; // 짧은 원호
+  if (radiusUncertain(points, sumSq, radiusVariance(JTJ))) return OTHER; // 짧은 원호
   return {
     kind: 'circle',
     center: add(o, add(scale(u, c.cx), scale(v, c.cy))),

@@ -54,12 +54,14 @@ test('기울어진 축(임의 회전)의 원통도 radius가 1e-6 이내', () =>
 });
 
 test('1/4 원통 조각(R5): cylinder, sweep ≈ π/2 ± 0.05', () => {
-  const c = classifyFace(makeCylinderPatch(5, 10, 0, Math.PI / 2, 12, 4), 0); // 65 꼭짓점: 실제 블록 필렛(66)과 비슷한 밀도
-  expect(c.kind).toBe('cylinder');
-  if (c.kind !== 'cylinder') return;
-  expect(Math.abs(c.radius - 5)).toBeLessThan(1e-6);
-  expect(Math.abs(c.sweep - Math.PI / 2)).toBeLessThan(0.05);
-  expect(c.length).toBeCloseTo(10, 6);
+  for (const rows of [2, 4]) { // 12×2 (거친 메쉬), 12×4 (실제 블록 필렛 66점과 비슷)
+    const c = classifyFace(makeCylinderPatch(5, 10, 0, Math.PI / 2, 12, rows), 0);
+    expect(c.kind).toBe('cylinder');
+    if (c.kind !== 'cylinder') return;
+    expect(Math.abs(c.radius - 5)).toBeLessThan(1e-6);
+    expect(Math.abs(c.sweep - Math.PI / 2)).toBeLessThan(0.05);
+    expect(c.length).toBeCloseTo(10, 6);
+  }
 });
 
 test('구 조각, 원뿔 조각: other', () => {
@@ -178,8 +180,8 @@ function narrowR50(deg: number, dev: (i: number) => number, offset = 0, f32 = fa
   return { name: 'narrow', positions: new Float64Array(pos), indices: new Uint32Array(idx), faces: [{ first: 0, last: 23 }], color: null };
 }
 
-test('좁은 R50 조각(5°, 10°)에 0.003mm 반지름 편차: 반지름이 정해지지 않으므로 other', () => {
-  for (const deg of [5, 10])
+test('좁은 R50 조각(5°, 10°, 20°)에 0.003mm 반지름 편차: 반지름이 정해지지 않으므로 other', () => {
+  for (const deg of [5, 10, 20])
     expect(classifyFace(narrowR50(deg, (i) => 0.003 * Math.cos((Math.PI * i) / 3)), 0).kind).toBe('other');
 });
 
@@ -202,4 +204,10 @@ test('짧은 원호 모서리(R50, 8°)에 0.003mm 편차: other', () => {
     pts.push([rr * Math.cos(a), rr * Math.sin(a), 0]);
   }
   expect(classifyEdge({ faces: [0, 1], points: pts, closed: false }).kind).toBe('other');
+});
+
+test('정확한 R50 조각(20°, float64): cylinder, 반지름 1e-6 이내', () => {
+  const c = classifyFace(narrowR50(20, () => 0), 0);
+  expect(c.kind).toBe('cylinder');
+  if (c.kind === 'cylinder') expect(Math.abs(c.radius - 50)).toBeLessThan(1e-6);
 });
