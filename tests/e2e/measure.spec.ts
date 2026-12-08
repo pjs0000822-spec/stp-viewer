@@ -298,3 +298,35 @@ test('[방향] 메뉴에서 윗면을 고르면 위에서 본다, [맞춤]은 �
     expect(q.y).toBeLessThanOrEqual(box.height);
   }
 });
+
+test.describe('맞춤 배율(확대 없음)에서 도구에 맞는 대상에 붙는다 (R13)', () => {
+  test('지름·R: R5 필렛 한가운데 → "R5.00 mm"', async ({ page }) => {
+    await start(page);
+    await tool(page, 'diameter');
+    const s = 5 * Math.SQRT1_2;
+    await tapAt(page, [115 + s, 5 - s, 12.5]);
+    await expect(result(page)).toContainText('R5.00 mm');
+  });
+
+  test('길이: 110 mm 모서리를 끝 가까이에서 탭 → "길이 110.00 mm"', async ({ page }) => {
+    await start(page);
+    await tool(page, 'length');
+    await tapAt(page, [111, 0, 25]);
+    await expect(result(page)).toHaveText('길이 110.00 mm');
+  });
+
+  test('두께: 윗면 모서리에서 6 mm 안쪽 → "두께 25.00 mm"', async ({ page }) => {
+    await start(page);
+    await tool(page, 'thickness');
+    await tapAt(page, [60, 6, 25]);
+    await expect(result(page)).toHaveText('두께 25.00 mm');
+  });
+
+  test('각도: 윗면과 앞면 → "각도 90.00°"', async ({ page }) => {
+    await start(page);
+    await tool(page, 'angle');
+    await tapAt(page, [60, 60, 25]);
+    await tapAt(page, [60, 0, 12.5]);
+    await expect(result(page)).toHaveText('각도 90.00°');
+  });
+});

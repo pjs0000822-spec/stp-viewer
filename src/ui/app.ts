@@ -11,7 +11,7 @@ import { measureThickness } from '../measure/thickness';
 import type { MeasureResult } from '../measure/types';
 import { Annotations } from '../view/annotations';
 import { attachGestures } from '../view/gestures';
-import { pickAt } from '../view/picking';
+import { pickAt, type PickKinds } from '../view/picking';
 import { Viewer } from '../view/scene';
 import { createResults, formatResult, formatShort } from './results';
 import { createToolbar, type Tool } from './toolbar';
@@ -25,6 +25,16 @@ const PICK_TOOLS: Record<Exclude<Tool, 'mass'>, { picks: number; hint: string[];
   diameter: { picks: 1, hint: ['원통 면이나 원 모서리를 탭하세요'], run: (c, p) => measureDiameter(c, p[0]!) },
   thickness: { picks: 1, hint: ['면을 탭하세요'], run: (c, p) => measureThickness(c, p[0]!) },
   length: { picks: 1, hint: ['모서리를 탭하세요'], run: (c, p) => measureLength(c, p[0]!) },
+};
+
+/** 도구별로 붙을 대상 (R13). 중량은 부품만 고르면 된다 */
+const PICK_KINDS: Record<Tool, PickKinds> = {
+  distance: 'all',
+  diameter: 'diameter',
+  thickness: 'face',
+  length: 'edge',
+  angle: 'angle',
+  mass: 'face',
 };
 
 const STORE_KEY = 'stp-viewer:material';
@@ -206,7 +216,7 @@ export function createApp(root: HTMLElement) {
   }
 
   const pickScreen = (x: number, y: number): Pick | null =>
-    ctx ? pickAt(ctx, viewer.rayAt(x, y), (p) => viewer.project(p), x, y) : null;
+    ctx ? pickAt(ctx, viewer.rayAt(x, y), (p) => viewer.project(p), x, y, PICK_KINDS[tool() ?? 'distance']) : null;
 
   // 조준 중 강조: pickAt은 삼각형 수에 비례하므로 한 프레임에 한 번만
   let aim: { x: number; y: number } | null = null;
