@@ -199,11 +199,47 @@ describe('거리', () => {
       expectConsistent(r, false);
     });
 
-    test('직선 모서리 ↔ 평행하지 않은 평면, 직선 모서리 ↔ 꼭짓점 → 약', () => {
+    test('직선 모서리 ↔ 꼭짓점 → 모서리 직선까지 수직 거리, 정확 (찍은 곳과 무관)', () => {
+      const ctx = ctxOf(makeBox(2, 3, 4));
+      // y=0, z=0 의 X 방향 모서리를 x=0.3 에서 찍음
+      const e = { ...edgeBetween(ctx, 0, 2, 4), point: [0.3, 0, 0] as Vec3 };
+      const r = measureDistance(ctx, e, vertexPick(0, [2, 3, 4]));
+      expect(dist(r)).toBeCloseTo(5, 9);
+      expectConsistent(r, false);
+      if (r.ok) expect(r.anchors).toEqual([[2, 0, 0], [2, 3, 4]]);
+      const r2 = measureDistance(ctx, vertexPick(0, [2, 3, 4]), e);
+      expect(dist(r2)).toBeCloseTo(5, 9);
+      expectConsistent(r2, false);
+      if (r2.ok) expect(r2.anchors).toEqual([[2, 3, 4], [2, 0, 0]]);
+    });
+
+    test('직선 모서리 ↔ 점: 수직 발이 모서리 밖이어도 무한 직선 위 발까지 (값이 맞도록)', () => {
+      const ctx = ctxOf(makeBox(2, 3, 4));
+      const e = { ...edgeBetween(ctx, 0, 0, 2), point: [0, 0, 1] as Vec3 }; // x=0,y=0, z 0..4
+      const r = measureDistance(ctx, vertexPick(0, [2, 3, 10]), e);
+      expect(dist(r)).toBeCloseTo(Math.hypot(2, 3), 9);
+      expectConsistent(r, false);
+      if (r.ok) expect(r.anchors[1]).toEqual([0, 0, 10]);
+    });
+
+    test('직선 모서리 ↔ 원 중심 → 정확, 곡면 위 점 ↔ 직선 모서리 → 수직 거리지만 약', () => {
+      const ctx = ctxOf(cyl(), boxAt30());
+      const e = { ...edgeBetween(ctx, 1, 0, 2), point: [30, 0, 1] as Vec3 }; // x=30,y=0 Z 방향
+      const r = measureDistance(ctx, edgeBetween(ctx, 0, 0, 2), e);
+      expect(dist(r)).toBeCloseTo(30, 6);
+      expectConsistent(r, false);
+      const sphere = makeSpherePatch(10, Math.PI / 2, 0.2, 1.2, 12);
+      const ctx2 = ctxOf(sphere, boxAt30());
+      const e2 = { ...edgeBetween(ctx2, 1, 0, 2), point: [30, 0, 1] as Vec3 };
+      const r2 = measureDistance(ctx2, facePick(ctx2, 0, 0, [8, 2, 4]), e2);
+      expect(dist(r2)).toBeCloseTo(Math.hypot(22, 2), 9);
+      expectConsistent(r2, true);
+    });
+
+    test('직선 모서리 ↔ 평행하지 않은 평면 → 약', () => {
       const ctx = ctxOf(makeBox(2, 3, 4));
       const e = { ...edgeBetween(ctx, 0, 0, 2), point: [0, 0, 1] as Vec3 };
       expectConsistent(measureDistance(ctx, e, facePick(ctx, 0, 5)), true);
-      expectConsistent(measureDistance(ctx, e, vertexPick(0, [2, 3, 4])), true);
       // 평행하지 않은 두 직선 모서리
       expectConsistent(measureDistance(ctx, e, edgeBetween(ctx, 0, 0, 4)), true);
     });

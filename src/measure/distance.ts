@@ -59,12 +59,11 @@ function rule(a: Ent, b: Ent): [Vec3, Vec3, boolean] | null {
 }
 
 /**
- * 점 ↔ 직선: 원통 축이면 축까지 수직 거리(점이 정확하면 정확).
- * 직선 모서리는 그 직선 위 어디를 뜻하는지 알 수 없으므로 찍은 점 기준, 약.
+ * 점 ↔ 직선(원통 축·직선 모서리): 무한 직선까지 수직 거리, 점이 정확하면 정확.
+ * 발이 모서리 구간 밖이어도 그 발까지 그린다 (값이 맞는 선).
  */
-function pointLine(pick: Pick, pt: Ent & { kind: 'point' }, l: Ent & { kind: 'line' }): [Vec3, Vec3, boolean] {
-  if (pick.type === 'face') return [pt.p, footOnLine(pt.p, l), pt.exact];
-  return [pt.p, l.p, false];
+function pointLine(pt: Ent & { kind: 'point' }, l: Ent & { kind: 'line' }): [Vec3, Vec3, boolean] {
+  return [pt.p, footOnLine(pt.p, l), pt.exact];
 }
 
 function result(from: Vec3, to: Vec3, approx: boolean): MeasureResult {
@@ -82,7 +81,7 @@ function result(from: Vec3, to: Vec3, approx: boolean): MeasureResult {
 }
 
 /**
- * 두 대상 사이 거리 (R12). 수직 거리: 점↔평면, 점↔원통 축, 평행한 직선(축·직선 모서리)끼리,
+ * 두 대상 사이 거리 (R12). 수직 거리: 점↔평면, 점↔원통 축·직선 모서리의 직선, 평행한 직선(축·직선 모서리)끼리,
  * 직선↔평행한 평면, 평행한 평면끼리. 둘 다 정확한 종류(꼭짓점·원 중심·직선 모서리·평면·원통 축)일 때만 정확값.
  * 그 밖에는 찍은 두 점 사이 거리이며 손가락 위치에 따라 달라지므로 약.
  * 그린 선(anchors)은 실제로 잰 두 점이고 ΔX/ΔY/ΔZ도 그 두 점의 차이다.
@@ -90,11 +89,11 @@ function result(from: Vec3, to: Vec3, approx: boolean): MeasureResult {
 export function measureDistance(ctx: ModelCtx, a: Pick, b: Pick): MeasureResult {
   const ea = entity(ctx, a), eb = entity(ctx, b);
   if (ea.kind === 'point' && eb.kind === 'line') {
-    const [p, q, exact] = pointLine(b, ea, eb);
+    const [p, q, exact] = pointLine(ea, eb);
     return result(p, q, !exact);
   }
   if (ea.kind === 'line' && eb.kind === 'point') {
-    const [p, q, exact] = pointLine(a, eb, ea);
+    const [p, q, exact] = pointLine(eb, ea);
     return result(q, p, !exact);
   }
   const fwd = rule(ea, eb);

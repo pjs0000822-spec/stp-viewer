@@ -88,6 +88,19 @@ describe('block.step', () => {
     }
   });
 
+  test('block: 구멍 (30,40) 위 가장자리(원 중심) ↔ 윗면 바깥 직선 모서리 (y=0, z=25) → 40.00, 정확', async () => {
+    const ctx = await loadFixture('block.step');
+    const rim = pickEdgeNear(ctx, [34, 40, 25]);
+    const edge = pickEdgeNear(ctx, [80, 0, 25]); // 찍은 곳은 구멍과 X가 다름
+    expect(edge.type).toBe('edge');
+    for (const r of [measureDistance(ctx, rim, edge), measureDistance(ctx, edge, rim)]) {
+      const v = values(r);
+      expect(Math.abs(v['거리'].value - 40)).toBeLessThanOrEqual(0.01);
+      expect(v['거리'].approx).toBe(false);
+      expect(Math.abs(v['ΔX'].value)).toBeLessThanOrEqual(0.01);
+    }
+  });
+
   test('block: 구멍 (30,40) 벽 + 옆면 X=0 → 30.00, 정확', async () => {
     const ctx = await loadFixture('block.step');
     const v = values(measureDistance(ctx, pickFaceNear(ctx, [34, 40, 12.5]), pickFaceNear(ctx, [0, 20, 5])));
