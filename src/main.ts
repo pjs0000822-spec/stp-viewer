@@ -22,3 +22,6 @@ declare global {
 }
 
 window.__stp = createApp(document.querySelector<HTMLDivElement>('#app')!);
+
+import { registerServiceWorker } from './pwa';
+registerServiceWorker();
