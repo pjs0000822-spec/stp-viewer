@@ -29,8 +29,14 @@ export class Magnifier {
   show(x: number, y: number, source: HTMLCanvasElement): void {
     const rect = source.getBoundingClientRect();
     const el = this.el;
-    el.style.left = `${rect.left + x - SIZE / 2}px`;
-    el.style.top = `${rect.top + y - OFFSET - SIZE / 2}px`;
+    // 기본은 손가락 위. 위쪽 끝에 가까우면 손가락 아래로 뒤집고, 화면 안으로 가둔다.
+    const fx = rect.left + x;
+    const fy = rect.top + y;
+    let top = fy - OFFSET - SIZE / 2;
+    if (top < 0) top = fy + OFFSET - SIZE / 2;
+    const clamp = (v: number, hi: number) => Math.min(Math.max(v, 0), Math.max(0, hi));
+    el.style.left = `${clamp(fx - SIZE / 2, window.innerWidth - SIZE)}px`;
+    el.style.top = `${clamp(top, window.innerHeight - SIZE)}px`;
     el.style.display = 'block';
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2);

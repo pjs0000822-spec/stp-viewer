@@ -9,14 +9,14 @@ export interface GestureHandlers {
 }
 
 const MOVE_PX = 8; // 이보다 움직이면 탭·조준이 아니라 끌기
-const TAP_MS = 300;
+// 탭: 8px 미만 이동, 조준이 시작되기 전(350ms 미만)에 뗌. 300~350ms 사이도 탭으로 본다(빈 구간 없음).
 const AIM_MS = 350;
 
 type Mode = 'pending' | 'rotate' | 'aim' | 'pinch' | 'ignore';
 type Pt = { x: number; y: number };
 
 /**
- * 한 손가락: 짧은 탭 → onTap, 측정 중 350ms 유지 → 조준, 그 밖의 끌기 → 회전.
+ * 한 손가락: 350ms 전에 뗀 탭 → onTap, 측정 중 350ms 유지 → 조준, 그 밖의 끌기 → 회전.
  * 두 손가락: 확대/이동. 측정 중이 아니면 탭·조준 없음. 조준 중에는 확대창을 띄운다.
  * 반환값은 해제 함수.
  */
@@ -121,7 +121,7 @@ export function attachGestures(
       return;
     }
     clearTimer();
-    if (mode === 'pending' && isMeasuring() && performance.now() - startTime < TAP_MS) h.onTap(p.x, p.y);
+    if (mode === 'pending' && isMeasuring() && performance.now() - startTime < AIM_MS) h.onTap(p.x, p.y);
     else if (mode === 'aim') {
       hideMag();
       h.onAimEnd(p.x, p.y);

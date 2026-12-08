@@ -128,3 +128,43 @@ test('두 손가락 벌리기 → 확대', async ({ page }) => {
   await touch(cdp, 'touchEnd', []);
   expect(await span()).toBeGreaterThan(before * 1.5);
 });
+
+test('측정 중 320ms 가만히 눌렀다 떼기 → 탭 1회 (탭과 조준 사이 빈 구간 없음)', async ({ page }) => {
+  await openBlock(page);
+  await setMeasuring(page, true);
+  const cdp = await page.context().newCDPSession(page);
+  const c = await canvasCenter(page);
+  await touch(cdp, 'touchStart', [c]);
+  await page.waitForTimeout(320);
+  await touch(cdp, 'touchEnd', []);
+  expect((await log(page)).map((e) => e.type)).toEqual(['tap']);
+  await expect(page.getByTestId('magnifier')).toHaveCount(0);
+});
+
+for (const [name, at] of [
+  ['위쪽 끝', (b: { x: number; y: number; width: number }) => ({ x: b.x + b.width / 2, y: b.y + 20 })],
+  ['왼쪽 끝', (b: { x: number; y: number; width: number; height: number }) => ({ x: b.x + 10, y: b.y + b.height / 2 })],
+  ['왼쪽 위 구석', (b: { x: number; y: number }) => ({ x: b.x + 10, y: b.y + 20 })],
+] as const) {
+  test(`${name}에서 조준해도 확대창이 화면 안에 있고 손가락을 가리지 않는다`, async ({ page }) => {
+    await openBlock(page);
+    await setMeasuring(page, true);
+    const cdp = await page.context().newCDPSession(page);
+    const box = (await page.getByTestId('view').boundingBox())!;
+    const p = at(box as any);
+    await touch(cdp, 'touchStart', [p]);
+    await page.waitForTimeout(400);
+    const mag = page.getByTestId('magnifier');
+    await expect(mag).toBeVisible();
+    const mb = (await mag.boundingBox())!;
+    const vp = page.viewportSize()!;
+    expect(mb.x).toBeGreaterThanOrEqual(0);
+    expect(mb.y).toBeGreaterThanOrEqual(0);
+    expect(mb.x + mb.width).toBeLessThanOrEqual(vp.width);
+    expect(mb.y + mb.height).toBeLessThanOrEqual(vp.height);
+    const covers = p.x >= mb.x && p.x <= mb.x + mb.width && p.y >= mb.y && p.y <= mb.y + mb.height;
+    expect(covers).toBe(false);
+    await touch(cdp, 'touchEnd', []);
+    await expect(mag).toBeHidden();
+  });
+}
