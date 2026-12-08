@@ -330,3 +330,21 @@ test.describe('맞춤 배율(확대 없음)에서 도구에 맞는 대상에 붙
     await expect(result(page)).toHaveText('각도 90.00°');
   });
 });
+
+test('읽는 중에 다른 파일을 열면 이전 읽기는 조용히 취소되고 새 파일이 열린다 (R14)', async ({ page }) => {
+  await page.goto('/');
+  const [block, wedge] = ['block.step', 'wedge.step'].map((n) => readFileSync(fixture(n), 'latin1'));
+  const errors = await page.evaluate(async ([a, b]) => {
+    const toFile = (s: string, name: string) => new File([Uint8Array.from(s, (c) => c.charCodeAt(0))], name);
+    const stp = (window as any).__stp;
+    const first = stp.openFile(toFile(a!, 'block.step'));
+    const second = stp.openFile(toFile(b!, 'wedge.step'));
+    await Promise.all([first, second]);
+    return null;
+  }, [block, wedge]);
+  expect(errors).toBeNull();
+  await expect(page.getByTestId('loading')).toBeHidden();
+  await expect(page.getByTestId('file-name')).toHaveText('wedge.step');
+  await expect(page.getByTestId('result-bbox')).toHaveText('전체 50.00 × 28.87 × 20.00 mm');
+  await expect(page.getByTestId('error-banner')).toBeHidden();
+});

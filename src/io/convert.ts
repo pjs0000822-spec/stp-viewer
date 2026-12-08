@@ -8,7 +8,7 @@ export const READ_PARAMS = {
   angularDeflection: 0.1,
 } as const;
 
-const UNREADABLE = '파일을 읽을 수 없습니다';
+export const UNREADABLE = '파일을 읽을 수 없습니다';
 
 type Rec = Record<string, unknown>;
 const isRec = (x: unknown): x is Rec => typeof x === 'object' && x !== null;

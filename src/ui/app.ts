@@ -1,6 +1,6 @@
 import { bboxOf } from '../geom/mass';
 import type { Pick } from '../geom/types';
-import { loadStep, SIZE_WARN_BYTES } from '../io/loadStep';
+import { isLoadCancelled, loadStep, SIZE_WARN_BYTES } from '../io/loadStep';
 import { measureAngle } from '../measure/angle';
 import { makeContext, type ModelCtx } from '../measure/context';
 import { measureDiameter } from '../measure/diameter';
@@ -290,7 +290,8 @@ export function createApp(root: HTMLElement) {
       annotations.clear();
       selectTool(tool());
     } catch (err) {
-      if (seq !== loadSeq) return;
+      // 새 파일을 열어 이전 읽기를 그만둔 것은 알리지 않는다
+      if (seq !== loadSeq || isLoadCancelled(err)) return;
       showError(err instanceof Error ? err.message : String(err)); // 이전 모델은 그대로 둔다
     } finally {
       if (seq === loadSeq) loading.hidden = true;
