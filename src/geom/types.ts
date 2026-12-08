@@ -7,7 +7,7 @@ export interface Part {
   faces: FaceRange[];
   color: [number, number, number] | null; // 0..1
 }
-export interface Model { parts: Part[] }
+export interface Model { parts: Part[]; skipped?: number } // skipped: 읽지 못해 건너뛴 mesh 수
 export interface Edge { faces: [number, number]; points: Vec3[]; closed: boolean } // points는 이어진 순서
 export interface Topology { edges: Edge[]; vertices: Vec3[]; faceOfTriangle: Int32Array; closed: boolean }
 export type Pick =

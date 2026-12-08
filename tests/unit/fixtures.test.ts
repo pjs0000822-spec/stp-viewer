@@ -189,4 +189,14 @@ describe('다른 fixture', () => {
     expect(() => toModel(null)).toThrow('파일을 읽을 수 없습니다');
     expect(() => toModel({ success: true, meshes: [] })).toThrow('파일을 읽을 수 없습니다');
   });
+
+  test('깨진 mesh는 건너뛰고 그 수를 skipped로 알린다', () => {
+    const good = { attributes: { position: { array: [0, 0, 0, 1, 0, 0, 0, 1, 0] } }, index: { array: [0, 1, 2] } };
+    const nan = { attributes: { position: { array: [0, 0, 0, 1, 0, 0, NaN, 1, 0] } }, index: { array: [0, 1, 2] } };
+    const badIndex = { attributes: { position: { array: [0, 0, 0, 1, 0, 0, 0, 1, 0] } }, index: { array: [0, 1, 7] } };
+    const m = toModel({ success: true, meshes: [good, nan, 'x', badIndex] });
+    expect(m.parts.length).toBe(1);
+    expect(m.skipped).toBe(3);
+    expect(toModel({ success: true, meshes: [good] }).skipped).toBe(0);
+  });
 });

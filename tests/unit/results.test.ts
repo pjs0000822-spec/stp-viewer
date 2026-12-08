@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { formatBbox, formatResult, formatShort } from '../../src/ui/results';
+import { formatBbox, formatResult, formatShort, skippedMessage } from '../../src/ui/results';
 import type { Value } from '../../src/measure/types';
 
 const v = (label: string, value: number, unit: Value['unit'] = 'mm', approx = false): Value => ({ label, value, unit, approx });
@@ -23,4 +23,10 @@ describe('결과 문구', () => {
   test('전체 크기', () => {
     expect(formatBbox([120, 80, 25])).toBe('전체 120.00 × 80.00 × 25.00 mm');
   });
+});
+
+test('skippedMessage: 읽지 못한 부품 수와 중량에서 빠진다는 안내, 0이면 null', () => {
+  expect(skippedMessage(0)).toBeNull();
+  expect(skippedMessage(undefined)).toBeNull();
+  expect(skippedMessage(2)).toBe('일부 부품을 읽지 못했습니다 (2개). 전체 크기·중량에서 빠집니다');
 });

@@ -13,7 +13,7 @@ import { Annotations } from '../view/annotations';
 import { attachGestures } from '../view/gestures';
 import { pickAt, type PickKinds } from '../view/picking';
 import { Viewer } from '../view/scene';
-import { createResults, formatResult, formatShort } from './results';
+import { createResults, formatResult, formatShort, skippedMessage } from './results';
 import { createToolbar, type Tool } from './toolbar';
 
 export type GestureLogEntry = { type: 'tap' | 'aimMove' | 'aimEnd' | 'aimCancel'; x: number; y: number };
@@ -305,6 +305,7 @@ export function createApp(root: HTMLElement) {
       results.setBbox(next.parts.length ? bboxOf(next.parts.map((p) => p.part)).size : null);
       annotations.clear();
       selectTool(tool());
+      showError(skippedMessage(next.model.skipped));
     } catch (err) {
       // 새 파일을 열어 이전 읽기를 그만둔 것은 알리지 않는다
       if (seq !== loadSeq || isLoadCancelled(err)) return;

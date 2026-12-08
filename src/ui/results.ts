@@ -15,6 +15,11 @@ export function formatResult(r: MeasureResult): string {
   return r.values.map((v) => (v.label === 'R' ? formatShort(v) : `${v.label} ${formatShort(v)}`)).join(' · ');
 }
 
+/** 읽지 못하고 건너뛴 부품이 있을 때의 안내. 없으면 null */
+export function skippedMessage(n: number | undefined): string | null {
+  return n ? `일부 부품을 읽지 못했습니다 (${n}개). 전체 크기·중량에서 빠집니다` : null;
+}
+
 export function formatBbox(size: readonly number[]): string {
   return `전체 ${size.map((s) => s.toFixed(2)).join(' × ')} mm`;
 }
