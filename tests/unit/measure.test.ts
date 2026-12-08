@@ -253,6 +253,29 @@ describe('지름·R', () => {
     expect(values(r).some((v) => v.label === 'R')).toBe(false);
   });
 
+  test('지름 표시선: 원통 면이면 카메라 쪽 끝(테두리)에 긋는다, 옆에서 보면 찍은 높이', () => {
+    const ctx = ctxOf(makeCylinder(4, 25, 48));
+    const pick = facePick(ctx, 0, 0, [4, 0, 10]);
+    const z = (view?: Vec3) => {
+      const r = measureDiameter(ctx, pick, view);
+      if (!r.ok) throw new Error(r.reason);
+      expect(val(r, '지름').value).toBeCloseTo(8, 2);
+      expect(r.anchors[0]![2]).toBeCloseTo(r.anchors[1]![2], 9);
+      return r.anchors[1]![2];
+    };
+    expect(z([0, 0, -1])).toBeCloseTo(25, 6); // 위에서 내려다봄
+    expect(z([0.3, 0.2, -0.9])).toBeCloseTo(25, 6);
+    expect(z([0, 0, 1])).toBeCloseTo(0, 6); // 아래에서 올려다봄
+    expect(z([1, 0, 0])).toBeCloseTo(10, 6); // 축에 수직으로 봄
+    expect(z()).toBeCloseTo(10, 6);
+    // R(일부 원통)도 같은 규칙
+    const patch = ctxOf(makeCylinderPatch(5, 10, 0, Math.PI / 2, 24));
+    const r = measureDiameter(patch, facePick(patch, 0, 0, [5 * Math.SQRT1_2, 5 * Math.SQRT1_2, 3]), [0, 0, -1]);
+    if (!r.ok) throw new Error(r.reason);
+    expect(r.anchors[0]![2]).toBeCloseTo(10, 6);
+    expect(r.anchors[1]![2]).toBeCloseTo(10, 6);
+  });
+
   test('지름: 원 모서리 → 지름 8, 원통 길이 없음', () => {
     const ctx = ctxOf(makeCylinder(4, 25, 48));
     const r = measureDiameter(ctx, edgeBetween(ctx, 0, 0, 2));

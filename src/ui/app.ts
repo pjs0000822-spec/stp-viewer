@@ -1,5 +1,5 @@
 import { bboxOf } from '../geom/mass';
-import type { Pick } from '../geom/types';
+import type { Pick, Vec3 } from '../geom/types';
 import { isLoadCancelled, loadStep, SIZE_WARN_BYTES } from '../io/loadStep';
 import { measureAngle } from '../measure/angle';
 import { makeContext, type ModelCtx } from '../measure/context';
@@ -19,10 +19,10 @@ import { createToolbar, type Tool } from './toolbar';
 export type GestureLogEntry = { type: 'tap' | 'aimMove' | 'aimEnd' | 'aimCancel'; x: number; y: number };
 
 /** 탭으로 측정하는 도구: 필요한 pick 수, 안내 문구, 측정 함수 */
-const PICK_TOOLS: Record<Exclude<Tool, 'mass'>, { picks: number; hint: string[]; run(ctx: ModelCtx, p: Pick[]): MeasureResult }> = {
+const PICK_TOOLS: Record<Exclude<Tool, 'mass'>, { picks: number; hint: string[]; run(ctx: ModelCtx, p: Pick[], view: Vec3): MeasureResult }> = {
   distance: { picks: 2, hint: ['첫 번째 위치를 탭하세요', '두 번째 위치를 탭하세요'], run: (c, p) => measureDistance(c, p[0]!, p[1]!) },
   angle: { picks: 2, hint: ['첫 번째 위치를 탭하세요', '두 번째 위치를 탭하세요'], run: (c, p) => measureAngle(c, p[0]!, p[1]!) },
-  diameter: { picks: 1, hint: ['원통 면이나 원 모서리를 탭하세요'], run: (c, p) => measureDiameter(c, p[0]!) },
+  diameter: { picks: 1, hint: ['원통 면이나 원 모서리를 탭하세요'], run: (c, p, view) => measureDiameter(c, p[0]!, view) },
   thickness: { picks: 1, hint: ['면을 탭하세요'], run: (c, p) => measureThickness(c, p[0]!) },
   length: { picks: 1, hint: ['모서리를 탭하세요'], run: (c, p) => measureLength(c, p[0]!) },
 };
@@ -191,7 +191,7 @@ export function createApp(root: HTMLElement) {
       results.setMeasure(hint());
       return;
     }
-    const r = pt.run(ctx, picks);
+    const r = pt.run(ctx, picks, viewer.rayAt(0, 0).dir);
     resetPicks();
     results.setMeasure(formatResult(r));
     // 지름·R은 글자가 구멍을 가리지 않게 테두리 점(anchors[1]) 옆에
