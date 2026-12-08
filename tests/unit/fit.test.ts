@@ -4,7 +4,9 @@ import { buildTopology } from '../../src/geom/topology';
 import { dot } from '../../src/geom/vec';
 import type { Vec3 } from '../../src/geom/types';
 import { makeBox, makeCylinder } from '../helpers/shapes';
-import { makeConePatch, makeCylinderPatch, makeSpherePatch, transformPart } from '../helpers/patches';
+import {
+  makeConePatch, makeCylinderPatch, makeDraftCone, makeSpherePatch, makeStaggeredCylinder, makeTorusFillet, transformPart,
+} from '../helpers/patches';
 
 test('상자의 +Z 면: plane, normal ≈ (0,0,1)', () => {
   const c = classifyFace(makeBox(10, 20, 30), 5);
@@ -117,4 +119,44 @@ test('float32로 반올림된 꼭짓점(실제 메쉬 수준)도 원통·평면�
     expect(k.kind).toBe('circle');
     if (k.kind === 'circle') expect(Math.abs(k.radius - 3.2)).toBeLessThan(0.01);
   }
+});
+
+test('R50 원통 끝을 1.5° 비스듬히 자른 모서리(타원): other', () => {
+  const t = (1.5 * Math.PI) / 180;
+  const pts: Vec3[] = [];
+  for (let i = 0; i < 96; i++) {
+    const a = (2 * Math.PI * i) / 96;
+    pts.push([50 * Math.cos(a), 50 * Math.sin(a), 50 * Math.sin(a) * Math.tan(t)]);
+  }
+  expect(classifyEdge({ faces: [0, 1], points: pts, closed: true }).kind).toBe('other');
+});
+
+test('세 각도에 걸친 삼각형의 정확한 원통(엇갈린 띠): cylinder, radius 1e-6 이내', () => {
+  const c = classifyFace(makeStaggeredCylinder(5, 48, () => 10), 0);
+  expect(c.kind).toBe('cylinder');
+  if (c.kind !== 'cylinder') return;
+  expect(Math.abs(c.radius - 5)).toBeLessThan(1e-6);
+  expect(Math.abs(c.axisDir[2])).toBeCloseTo(1, 9);
+  expect(c.length).toBeCloseTo(10, 6);
+});
+
+test('안장 모양 위 경계(R4 구멍이 R20 가로 원통과 만남): cylinder radius 4 ± 1e-6', () => {
+  const part = makeStaggeredCylinder(4, 48, (a) => Math.sqrt(400 - (4 * Math.sin(a)) ** 2));
+  const c = classifyFace(transformPart(part, [0.2, 1, 0.4], 0.7, [10, 20, -5]), 0);
+  expect(c.kind).toBe('cylinder');
+  if (c.kind !== 'cylinder') return;
+  expect(Math.abs(c.radius - 4)).toBeLessThan(1e-6);
+  expect(c.sweep).toBeGreaterThanOrEqual(FULL_SWEEP);
+  // 더 심한 안장(z = 10 + 1.5·cos 2a): 법선의 축 방향 성분이 커서 초기 축이 어긋난다
+  const s = classifyFace(makeStaggeredCylinder(5, 48, (a) => 10 + 1.5 * Math.cos(2 * a)), 0);
+  expect(s.kind).toBe('cylinder');
+  if (s.kind === 'cylinder') expect(Math.abs(s.radius - 5)).toBeLessThan(1e-6);
+});
+
+test('원뿔 R10 L30, 드래프트 1°, 0.2°, 0.05°: other', () => {
+  for (const d of [1, 0.2, 0.05]) expect(classifyFace(makeDraftCone(10, 30, d, 48), 0).kind).toBe('other');
+});
+
+test('토러스 필렛: other', () => {
+  expect(classifyFace(makeTorusFillet(20, 3, 48, 8), 0).kind).toBe('other');
 });

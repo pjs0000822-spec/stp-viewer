@@ -64,3 +64,53 @@ export function transformPart(part: Part, axis: Vec3, angle: number, offset: Vec
   }
   return { ...part, positions: out };
 }
+
+/** 삼각형 목록과 좌표로 면 하나짜리 Part */
+function rawPart(name: string, pos: number[], idx: number[]): Part {
+  return {
+    name,
+    positions: new Float64Array(pos),
+    indices: new Uint32Array(idx),
+    faces: [{ first: 0, last: idx.length / 3 - 1 }],
+    color: null,
+  };
+}
+
+/**
+ * 축 Z, 반지름 r 원통 옆면. 아래 고리는 각 i·2π/n, 위 고리는 (i+½)·2π/n 에 두어
+ * 삼각형이 세 각도에 걸치게 한다 (OCCT가 잘린 원통 면을 쪼갤 때처럼). 위 경계 높이는 top(각도).
+ */
+export function makeStaggeredCylinder(r: number, n: number, top: (a: number) => number): Part {
+  const pos: number[] = [], idx: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = (2 * Math.PI * i) / n;
+    pos.push(r * Math.cos(a), r * Math.sin(a), 0);
+  }
+  for (let i = 0; i < n; i++) {
+    const a = (2 * Math.PI * (i + 0.5)) / n;
+    pos.push(r * Math.cos(a), r * Math.sin(a), top(a));
+  }
+  for (let i = 0; i < n; i++) {
+    const b0 = i, b1 = (i + 1) % n, t0 = n + i, t1 = n + ((i + 1) % n);
+    idx.push(b0, b1, t0, t0, b1, t1);
+  }
+  return rawPart('staggered-cylinder', pos, idx);
+}
+
+/** 토러스 필렛: 큰 반지름 R, 작은 반지름 r, 관 단면 각 0..π/2, 한 바퀴 */
+export function makeTorusFillet(R: number, r: number, nu: number, nv: number): Part {
+  return gridPart('torus-fillet', nu, nv, (i, j) => {
+    const a = (2 * Math.PI * i) / nu, b = ((Math.PI / 2) * j) / nv;
+    const rr = R + r * Math.cos(b);
+    return [rr * Math.cos(a), rr * Math.sin(a), r * Math.sin(b)];
+  });
+}
+
+/** 원뿔 한 바퀴: z=0 반지름 r0, 기울기(드래프트) draftDeg, 길이 L, 축 Z */
+export function makeDraftCone(r0: number, L: number, draftDeg: number, n: number): Part {
+  const k = Math.tan((draftDeg * Math.PI) / 180);
+  return gridPart('draft-cone', n, 2, (i, j) => {
+    const a = (2 * Math.PI * i) / n, z = (L * j) / 2, r = r0 + k * z;
+    return [r * Math.cos(a), r * Math.sin(a), z];
+  });
+}

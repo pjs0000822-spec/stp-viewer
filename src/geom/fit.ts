@@ -16,17 +16,15 @@ export const FULL_SWEEP = 2 * Math.PI - 0.02;
 const TWO_PI = 2 * Math.PI;
 const OTHER = { kind: 'other' } as const;
 
-/** 허용 오차 = max(1e-3, 1e-4 × bbox 대각선) mm */
+/**
+ * 잔차 허용 오차(mm) = 0.004 + 4·2^-24·(맞추는 점들의 최대 |좌표|).
+ * 둘째 항은 큰 좌표에서의 float32 반올림을 흡수한다. 크기에 비례하는 항을 두지 않아야
+ * 비스듬히 잘린 큰 원통(타원)이나 원뿔이 정확값으로 통과하지 않는다.
+ */
 function tolerance(points: Vec3[]): number {
-  let lo: Vec3 = [Infinity, Infinity, Infinity];
-  let hi: Vec3 = [-Infinity, -Infinity, -Infinity];
-  for (const p of points)
-    for (let k = 0; k < 3; k++) {
-      if (p[k] < lo[k]) lo[k] = p[k];
-      if (p[k] > hi[k]) hi[k] = p[k];
-    }
-  const diag = points.length ? length(sub(hi, lo)) : 0;
-  return Math.max(1e-3, 1e-4 * diag);
+  let m = 0;
+  for (const p of points) m = Math.max(m, Math.abs(p[0]), Math.abs(p[1]), Math.abs(p[2]));
+  return 0.004 + 4 * 2 ** -24 * m;
 }
 
 function centroid(points: Vec3[]): Vec3 {
@@ -167,40 +165,121 @@ export function classifyFace(part: Part, face: number): FaceClass {
     if (verts.every((v) => Math.abs(dot(sub(v, point), normal)) < tol)) return { kind: 'plane', point, normal };
   }
 
-  // 원통: 법선 공분산의 최소 고유벡터 = 축
+  // 원통: 법선 공분산의 최소 고유벡터를 축의 초기값으로 (느슨한 관문), 그 뒤 반지름 잔차 최소제곱으로 다듬는다
   const M = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
   for (const t of good)
     for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) M[i][j] += t.area * t.n[i] * t.n[j];
   const { values, vectors } = eigenSym3(M);
-  if (!(values[2] > 0) || values[0] / values[2] > 1e-6) return OTHER;
-  const axis = vectors[0];
+  if (!(values[2] > 0) || values[0] / values[2] >= 1e-2) return OTHER;
+  const fit = fitCylinder(verts, vectors[0]);
+  if (!fit) return OTHER;
+  const { axis, center, r } = fit;
   const [u, v] = basis(axis);
-  const o = centroid(verts);
-  const pts2 = verts.map((p): [number, number] => {
-    const d = sub(p, o);
-    return [dot(d, u), dot(d, v)];
-  });
-  const c = kasa(pts2);
-  if (!c) return OTHER;
   let lo = Infinity, hi = -Infinity;
   const angles: number[] = [];
-  for (let i = 0; i < verts.length; i++) {
-    const [x, y] = pts2[i];
-    if (Math.abs(Math.hypot(x - c.cx, y - c.cy) - c.r) >= tol) return OTHER;
-    angles.push(Math.atan2(y - c.cy, x - c.cx));
-    const h = dot(sub(verts[i], o), axis);
+  for (const p of verts) {
+    const d = sub(p, center);
+    const h = dot(d, axis);
+    const x = dot(d, u), y = dot(d, v);
+    if (Math.abs(Math.hypot(x, y) - r) >= tol) return OTHER;
+    angles.push(Math.atan2(y, x));
     if (h < lo) lo = h;
     if (h > hi) hi = h;
   }
-  const center = add(o, add(scale(u, c.cx), scale(v, c.cy)));
   return {
     kind: 'cylinder',
     axisPoint: add(center, scale(axis, lo)), // 면의 축 방향 시작점
     axisDir: axis,
-    radius: c.r,
+    radius: r,
     sweep: faceSweep(angles),
     length: hi - lo,
   };
+}
+
+/** n×n 선형계 (부분 피벗 가우스 소거). 특이하면 null */
+function solveN(A: number[][], b: number[]): number[] | null {
+  const n = b.length;
+  const m = A.map((r, i) => [...r, b[i]]);
+  const big = Math.max(...A.flat().map(Math.abs));
+  if (!(big > 0)) return null;
+  for (let c = 0; c < n; c++) {
+    let p = c;
+    for (let r = c + 1; r < n; r++) if (Math.abs(m[r][c]) > Math.abs(m[p][c])) p = r;
+    if (Math.abs(m[p][c]) < 1e-14 * big) return null;
+    [m[c], m[p]] = [m[p], m[c]];
+    for (let r = c + 1; r < n; r++) {
+      const f = m[r][c] / m[c][c];
+      for (let k = c; k <= n; k++) m[r][k] -= f * m[c][k];
+    }
+  }
+  const x = new Array(n).fill(0);
+  for (let r = n - 1; r >= 0; r--) {
+    let s = m[r][n];
+    for (let k = r + 1; k < n; k++) s -= m[r][k] * x[k];
+    x[r] = s / m[r][r];
+  }
+  return x;
+}
+
+/**
+ * 원통 맞춤: 초기 축 a0 에 수직인 평면에서 Kåsa로 중심·반지름을 잡고,
+ * 축 방향(2) + 축 위치(2) + 반지름(1)을 반지름 잔차 |(p−c)×a| − r 의 Gauss–Newton으로 다듬는다.
+ * 축 위치 c는 매 단계 꼭짓점들의 축 방향 평균 위치로 옮겨 둔다.
+ */
+function fitCylinder(verts: Vec3[], a0: Vec3): { axis: Vec3; center: Vec3; r: number } | null {
+  const o = centroid(verts);
+  const [u0, v0] = basis(a0);
+  const c0 = kasa(verts.map((p): [number, number] => [dot(sub(p, o), u0), dot(sub(p, o), v0)]));
+  if (!c0) return null;
+  let axis = a0;
+  let center = add(o, add(scale(u0, c0.cx), scale(v0, c0.cy)));
+  let r = c0.r;
+  const residuals = (ax: Vec3, ce: Vec3, rr: number) => {
+    let s = 0;
+    for (const p of verts) {
+      const d = sub(p, ce);
+      s += (length(sub(d, scale(ax, dot(d, ax)))) - rr) ** 2;
+    }
+    return s;
+  };
+  let err = residuals(axis, center, r);
+  for (let it = 0; it < 30 && err > 0; it++) {
+    const [u, v] = basis(axis);
+    const JTJ = Array.from({ length: 5 }, () => [0, 0, 0, 0, 0]);
+    const JTr = [0, 0, 0, 0, 0];
+    for (const p of verts) {
+      const d = sub(p, center);
+      const h = dot(d, axis);
+      const w = sub(d, scale(axis, h));
+      const rho = length(w);
+      if (rho === 0) continue;
+      const wh = scale(w, 1 / rho);
+      const wu = dot(wh, u), wv = dot(wh, v);
+      const J = [-h * wu, -h * wv, -wu, -wv, -1];
+      const res = rho - r;
+      for (let i = 0; i < 5; i++) {
+        JTr[i] += J[i] * res;
+        for (let j = 0; j < 5; j++) JTJ[i][j] += J[i] * J[j];
+      }
+    }
+    const step = solveN(JTJ, JTr.map((x) => -x));
+    if (!step) break;
+    const nAxis = normalize(add(axis, add(scale(u, step[0]), scale(v, step[1]))));
+    let nCenter = add(center, add(scale(u, step[2]), scale(v, step[3])));
+    let mean = 0;
+    for (const p of verts) mean += dot(sub(p, nCenter), nAxis);
+    nCenter = add(nCenter, scale(nAxis, mean / verts.length));
+    const nR = r + step[4];
+    const nErr = residuals(nAxis, nCenter, nR);
+    if (!(nErr <= err)) break;
+    const small = Math.hypot(...step) < 1e-15 * (1 + r);
+    axis = nAxis; center = nCenter; r = nR;
+    const done = small || err - nErr <= 1e-30 + 1e-16 * err;
+    err = nErr;
+    if (done) break;
+  }
+  if (!(r > 0) || !Number.isFinite(r)) return null;
+  return { axis, center, r };
 }
 
 /**
