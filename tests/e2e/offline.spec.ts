@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { createServer, type Server } from 'node:http';
 import { createReadStream, existsSync, statSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { measureHole, openFixture } from './helpers';
 
@@ -51,12 +52,21 @@ test('빌드 결과가 하위 경로에서도 동작: dist를 /sub/ 아래에서
 test('파일을 여는 동안 외부로 나가는 요청이 0건 (page.on("request")로 origin 외 요청 수집)', async ({ page, baseURL }) => {
   const origin = new URL(baseURL!).origin;
   const external: string[] = [];
+  let same = 0;
   page.on('request', (r) => {
     const u = r.url();
+    if (u.startsWith(origin)) same++;
     if (!u.startsWith(origin) && !u.startsWith('data:') && !u.startsWith('blob:')) external.push(u);
   });
   await page.goto('/');
   await openFixture(page, 'block.step');
   await expect(page.getByTestId('result-bbox')).toHaveText('전체 120.00 × 80.00 × 25.00 mm');
+  expect(same).toBeGreaterThan(0);
   expect(external).toEqual([]);
+});
+
+test('서비스 워커가 즉시 활성화·제어한다 (skipWaiting, clientsClaim)', () => {
+  const sw = readFileSync(path.resolve('dist/sw.js'), 'utf8');
+  expect(sw).toContain('clientsClaim');
+  expect(sw).toMatch(/skipWaiting\(\)/);
 });
