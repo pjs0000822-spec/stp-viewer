@@ -1,0 +1,263 @@
+import type { Edge, Part, Vec3 } from './types';
+import { add, cross, dot, eigenSym3, length, normalize, scale, sub } from './vec';
+
+export type FaceClass =
+  | { kind: 'plane'; point: Vec3; normal: Vec3 }
+  | { kind: 'cylinder'; axisPoint: Vec3; axisDir: Vec3; radius: number; sweep: number; length: number } // sweep: 라디안, length: 축 방향 범위
+  | { kind: 'other' };
+export type EdgeClass =
+  | { kind: 'line'; a: Vec3; b: Vec3 }
+  | { kind: 'circle'; center: Vec3; normal: Vec3; radius: number; sweep: number }
+  | { kind: 'other' };
+
+/** 이 이상이면 한 바퀴로 본다 */
+export const FULL_SWEEP = 2 * Math.PI - 0.02;
+
+const TWO_PI = 2 * Math.PI;
+const OTHER = { kind: 'other' } as const;
+
+/** 허용 오차 = max(1e-3, 1e-4 × bbox 대각선) mm */
+function tolerance(points: Vec3[]): number {
+  let lo: Vec3 = [Infinity, Infinity, Infinity];
+  let hi: Vec3 = [-Infinity, -Infinity, -Infinity];
+  for (const p of points)
+    for (let k = 0; k < 3; k++) {
+      if (p[k] < lo[k]) lo[k] = p[k];
+      if (p[k] > hi[k]) hi[k] = p[k];
+    }
+  const diag = points.length ? length(sub(hi, lo)) : 0;
+  return Math.max(1e-3, 1e-4 * diag);
+}
+
+function centroid(points: Vec3[]): Vec3 {
+  let c: Vec3 = [0, 0, 0];
+  for (const p of points) c = add(c, p);
+  return scale(c, 1 / points.length);
+}
+
+/** n에 수직인 단위 기저 두 개 */
+function basis(n: Vec3): [Vec3, Vec3] {
+  const helper: Vec3 = Math.abs(n[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+  const u = normalize(cross(n, helper));
+  return [u, cross(n, u)];
+}
+
+/** 3x3 선형계 (부분 피벗 가우스 소거). 특이하면 null */
+function solve3(A: number[][], b: number[]): Vec3 | null {
+  const m = A.map((r, i) => [...r, b[i]]);
+  const big = Math.max(...A.flat().map(Math.abs));
+  if (!(big > 0)) return null;
+  for (let c = 0; c < 3; c++) {
+    let p = c;
+    for (let r = c + 1; r < 3; r++) if (Math.abs(m[r][c]) > Math.abs(m[p][c])) p = r;
+    if (Math.abs(m[p][c]) < 1e-12 * big) return null;
+    [m[c], m[p]] = [m[p], m[c]];
+    for (let r = c + 1; r < 3; r++) {
+      const f = m[r][c] / m[c][c];
+      for (let k = c; k < 4; k++) m[r][k] -= f * m[c][k];
+    }
+  }
+  const x = [0, 0, 0];
+  for (let r = 2; r >= 0; r--) {
+    let s = m[r][3];
+    for (let k = r + 1; k < 3; k++) s -= m[r][k] * x[k];
+    x[r] = s / m[r][r];
+  }
+  return x as Vec3;
+}
+
+interface Circle2 { cx: number; cy: number; r: number }
+
+/** 대수적 원 맞춤(Kåsa). 중심을 빼고 크기를 맞춘 뒤 푼다. 일직선이면 null */
+function kasa(pts: [number, number][]): Circle2 | null {
+  const n = pts.length;
+  if (n < 3) return null;
+  let mx = 0, my = 0;
+  for (const [x, y] of pts) { mx += x; my += y; }
+  mx /= n; my /= n;
+  let s = 0;
+  for (const [x, y] of pts) s += (x - mx) ** 2 + (y - my) ** 2;
+  s = Math.sqrt(s / n);
+  if (!(s > 0)) return null;
+  // 2D 분산의 짧은 축이 거의 0이면 일직선
+  let sxx = 0, sxy = 0, syy = 0;
+  for (const [x0, y0] of pts) {
+    const x = (x0 - mx) / s, y = (y0 - my) / s;
+    sxx += x * x; sxy += x * y; syy += y * y;
+  }
+  const tr = sxx + syy, det = sxx * syy - sxy * sxy;
+  const minor = tr / 2 - Math.sqrt(Math.max(0, (tr * tr) / 4 - det));
+  if (minor < 1e-10 * tr) return null;
+  const A = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  const b = [0, 0, 0];
+  for (const [x0, y0] of pts) {
+    const x = (x0 - mx) / s, y = (y0 - my) / s;
+    const row = [x, y, 1];
+    const z = x * x + y * y;
+    for (let i = 0; i < 3; i++) {
+      for (let j = 0; j < 3; j++) A[i][j] += row[i] * row[j];
+      b[i] -= row[i] * z;
+    }
+  }
+  const sol = solve3(A, b);
+  if (!sol) return null;
+  const [D, E, F] = sol;
+  const r2 = (D * D + E * E) / 4 - F;
+  if (!(r2 > 0) || !Number.isFinite(r2)) return null;
+  return { cx: mx + (-D / 2) * s, cy: my + (-E / 2) * s, r: Math.sqrt(r2) * s };
+}
+
+/** 정렬한 각도에서 가장 큰 빈틈과 그 다음 빈틈 */
+function gaps(angles: number[]): { max: number; second: number; distinct: number } {
+  const a = angles.slice().sort((x, y) => x - y);
+  const u: number[] = [];
+  for (const x of a) if (!u.length || x - u[u.length - 1] > 1e-9) u.push(x);
+  if (u.length > 1 && u[0] + TWO_PI - u[u.length - 1] <= 1e-9) u.pop();
+  if (u.length < 2) return { max: TWO_PI, second: 0, distinct: u.length };
+  let max = 0, second = 0;
+  for (let i = 0; i < u.length; i++) {
+    const g = i + 1 < u.length ? u[i + 1] - u[i] : u[0] + TWO_PI - u[i];
+    if (g > max) { second = max; max = g; } else if (g > second) second = g;
+  }
+  return { max, second, distinct: u.length };
+}
+
+/**
+ * 원통 면의 sweep. 가장 큰 빈틈이 분할 간격 하나 정도(다음 빈틈의 1.5배 이하)면 한 바퀴로 보고
+ * 분할 간격 하나를 더해 2π. 그렇지 않으면 그 빈틈은 실제로 비어 있는 구간이므로 2π − 빈틈.
+ */
+function faceSweep(angles: number[]): number {
+  const g = gaps(angles);
+  if (g.distinct >= 3 && g.max <= 1.5 * g.second) return TWO_PI; // = 2π − 빈틈 + 분할 간격(= 빈틈)
+  return TWO_PI - g.max;
+}
+
+function faceData(part: Part, face: number) {
+  const { positions: P, indices: I } = part;
+  const f = part.faces[face];
+  const nTri = I.length / 3;
+  const ids = new Set<number>();
+  const tris: { n: Vec3; area: number }[] = [];
+  const at = (i: number): Vec3 => [P[3 * i], P[3 * i + 1], P[3 * i + 2]];
+  if (f)
+    for (let t = f.first; t <= f.last && t < nTri; t++) {
+      const a = I[3 * t], b = I[3 * t + 1], c = I[3 * t + 2];
+      ids.add(a); ids.add(b); ids.add(c);
+      const cr = cross(sub(at(b), at(a)), sub(at(c), at(a)));
+      const l = length(cr);
+      if (l > 0) tris.push({ n: scale(cr, 1 / l), area: l / 2 });
+    }
+  return { verts: [...ids].map(at), tris };
+}
+
+export function classifyFace(part: Part, face: number): FaceClass {
+  const { verts, tris } = faceData(part, face);
+  if (verts.length < 3 || tris.length === 0) return OTHER;
+  const tol = tolerance(verts);
+  const maxArea = Math.max(...tris.map((t) => t.area));
+  // 크기에 비해 너무 가는 삼각형은 법선이 불안정하므로 방향 판정에서 뺀다
+  const good = tris.filter((t) => t.area > 1e-12 * maxArea);
+
+  // 평면
+  let sum: Vec3 = [0, 0, 0];
+  for (const t of good) sum = add(sum, scale(t.n, t.area));
+  const normal = normalize(sum);
+  if (length(normal) > 0 && good.every((t) => dot(t.n, normal) >= 1 - 1e-6)) {
+    const point = centroid(verts);
+    if (verts.every((v) => Math.abs(dot(sub(v, point), normal)) < tol)) return { kind: 'plane', point, normal };
+  }
+
+  // 원통: 법선 공분산의 최소 고유벡터 = 축
+  const M = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  for (const t of good)
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) M[i][j] += t.area * t.n[i] * t.n[j];
+  const { values, vectors } = eigenSym3(M);
+  if (!(values[2] > 0) || values[0] / values[2] > 1e-6) return OTHER;
+  const axis = vectors[0];
+  const [u, v] = basis(axis);
+  const o = centroid(verts);
+  const pts2 = verts.map((p): [number, number] => {
+    const d = sub(p, o);
+    return [dot(d, u), dot(d, v)];
+  });
+  const c = kasa(pts2);
+  if (!c) return OTHER;
+  let lo = Infinity, hi = -Infinity;
+  const angles: number[] = [];
+  for (let i = 0; i < verts.length; i++) {
+    const [x, y] = pts2[i];
+    if (Math.abs(Math.hypot(x - c.cx, y - c.cy) - c.r) >= tol) return OTHER;
+    angles.push(Math.atan2(y - c.cy, x - c.cx));
+    const h = dot(sub(verts[i], o), axis);
+    if (h < lo) lo = h;
+    if (h > hi) hi = h;
+  }
+  const center = add(o, add(scale(u, c.cx), scale(v, c.cy)));
+  return {
+    kind: 'cylinder',
+    axisPoint: add(center, scale(axis, lo)), // 면의 축 방향 시작점
+    axisDir: axis,
+    radius: c.r,
+    sweep: faceSweep(angles),
+    length: hi - lo,
+  };
+}
+
+/**
+ * 3D 점들에 평면을 맞추고 그 평면에서 원을 맞춘다. 점 3개 미만·일직선·평면 밖·잔차 초과면 other.
+ * closed=true면 한 바퀴(2π), 아니면 양 끝점이 포함된 원호로 보고 2π − 가장 큰 빈틈.
+ */
+export function fitCircle(points: Vec3[], closed = false): EdgeClass {
+  if (points.length < 3) return OTHER;
+  const tol = tolerance(points);
+  const o = centroid(points);
+  const C = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  for (const p of points) {
+    const d = sub(p, o);
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) C[i][j] += d[i] * d[j];
+  }
+  const { values, vectors } = eigenSym3(C);
+  if (!(values[2] > 0) || values[1] < 1e-12 * values[2]) return OTHER; // 일직선
+  const normal = vectors[0];
+  const [u, v] = basis(normal);
+  const pts2: [number, number][] = [];
+  for (const p of points) {
+    const d = sub(p, o);
+    if (Math.abs(dot(d, normal)) >= tol) return OTHER;
+    pts2.push([dot(d, u), dot(d, v)]);
+  }
+  const c = kasa(pts2);
+  if (!c) return OTHER;
+  const angles: number[] = [];
+  for (const [x, y] of pts2) {
+    if (Math.abs(Math.hypot(x - c.cx, y - c.cy) - c.r) >= tol) return OTHER;
+    angles.push(Math.atan2(y - c.cy, x - c.cx));
+  }
+  return {
+    kind: 'circle',
+    center: add(o, add(scale(u, c.cx), scale(v, c.cy))),
+    normal,
+    radius: c.r,
+    sweep: closed ? TWO_PI : TWO_PI - gaps(angles).max,
+  };
+}
+
+export function classifyEdge(edge: Edge): EdgeClass {
+  const pts = edge.points;
+  if (pts.length < 2) return OTHER;
+  const tol = tolerance(pts);
+  if (!edge.closed) {
+    const a = pts[0], b = pts[pts.length - 1];
+    const ab = sub(b, a);
+    const L = length(ab);
+    if (L > 0) {
+      const dir = scale(ab, 1 / L);
+      const onLine = pts.every((p) => {
+        const d = sub(p, a);
+        return length(sub(d, scale(dir, dot(d, dir)))) < tol;
+      });
+      if (onLine) return { kind: 'line', a, b };
+    }
+  }
+  return fitCircle(pts, edge.closed);
+}
