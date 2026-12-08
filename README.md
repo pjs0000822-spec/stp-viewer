@@ -24,10 +24,13 @@ npm run preview    # 빌드 결과를 http://localhost:4173 에서 확인
 
 ## GitHub Pages에 올리기
 
-1. 이 `stp-viewer/` 폴더를 새 저장소로 옮깁니다.
-2. `npm install && npm run build`
-3. `dist/` 폴더의 내용을 Pages로 배포합니다(예: `gh-pages` 브랜치, 또는 Actions에서 `dist/`를 Pages 아티팩트로 업로드).
-4. `https://<사용자>.github.io/<저장소>/` 에 접속하면 됩니다. 처음 한 번 온라인으로 열면 이후엔 오프라인에서도 열립니다.
+`main`에 push하면 `.github/workflows/pages.yml`이 `npm ci` → `npm test`(단위 테스트) → `npm run build`를 거쳐 `dist/`를 GitHub Pages에 배포합니다. e2e 테스트는 무거워서 CI에서 돌리지 않으니 push 전에 직접 `npm run e2e`를 돌려 주세요.
+
+1. 저장소의 **Settings → Pages → Build and deployment → Source**를 **GitHub Actions**로 바꿉니다(처음 한 번).
+2. `main`에 push합니다(또는 Actions 탭에서 "Deploy to GitHub Pages"를 직접 실행).
+3. `https://<사용자>.github.io/<저장소>/` 에 접속하면 됩니다. 처음 한 번 온라인으로 열면 이후엔 오프라인에서도 열립니다.
+
+비공개(private) 저장소에서 Pages를 쓰려면 유료 GitHub 요금제(Pro, Team, Enterprise)가 필요합니다. 무료 계정이면 저장소를 공개(public)로 바꿔야 Pages가 켜집니다.
 
 ## fixture 다시 만들기
 
