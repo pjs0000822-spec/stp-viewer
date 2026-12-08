@@ -38,6 +38,8 @@ const PICK_KINDS: Record<Tool, PickKinds> = {
 };
 
 const MEASURE_FAILED = '측정할 수 없습니다';
+const EMPTY_TAP = '형상을 탭하세요';
+const EMPTY_TAP_MS = 1500;
 
 const STORE_KEY = 'stp-viewer:material';
 
@@ -178,7 +180,12 @@ export function createApp(root: HTMLElement) {
   function commit(pick: Pick | null): void {
     annotations.setHighlight(null, null);
     const t = tool();
-    if (!ctx || !t || !pick) return;
+    if (!ctx || !t) return;
+    // 빈 곳: 안내를 잠깐 보이고 원래 문구(진행 안내나 마지막 결과)로 되돌린다
+    if (!pick) {
+      results.flash(EMPTY_TAP, EMPTY_TAP_MS);
+      return;
+    }
     if (t === 'mass') {
       massPart = pick.part;
       showMass();

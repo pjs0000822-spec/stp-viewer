@@ -29,6 +29,8 @@ export interface ResultsPanel {
   setBbox(size: readonly number[] | null): void;
   /** 한 줄 또는 여러 줄(배열) */
   setMeasure(text: string | string[]): void;
+  /** 잠깐(ms) text를 보이고 원래 문구로 되돌린다. 그 사이 setMeasure가 불리면 되돌리지 않는다 */
+  flash(text: string, ms: number): void;
   /** 중량 도구에서만 재질·밀도 보이기 */
   showMaterial(on: boolean): void;
   /** density: 직접 입력이 비었거나 숫자가 아니면 NaN. custom: 직접 입력 칸의 글자 */
@@ -67,6 +69,15 @@ export function createResults(h: { onUndo(): void; onClear(): void; onMaterial()
   const select = q<HTMLSelectElement>('select');
   const density = q<HTMLInputElement>('input');
   let custom = '';
+  let flashTimer: ReturnType<typeof setTimeout> | undefined;
+  let flashSaved: Node[] | null = null; // 잠깐 보이기 전의 문구
+  const stopFlash = () => {
+    if (flashTimer !== undefined) clearTimeout(flashTimer);
+    flashTimer = undefined;
+    flashSaved = null;
+  };
+  const render = (lines: string[]) =>
+    measure.replaceChildren(...lines.map((t) => Object.assign(document.createElement('div'), { textContent: t })));
 
   const syncDensity = () => {
     const m = MATERIALS.find((x) => x.id === select.value);
@@ -94,8 +105,18 @@ export function createResults(h: { onUndo(): void; onClear(): void; onMaterial()
       bbox.textContent = size ? formatBbox(size) : '';
     },
     setMeasure(text) {
-      const lines = Array.isArray(text) ? text : [text];
-      measure.replaceChildren(...lines.map((t) => Object.assign(document.createElement('div'), { textContent: t })));
+      stopFlash();
+      render(Array.isArray(text) ? text : [text]);
+    },
+    flash(text, ms) {
+      const saved = flashSaved ?? [...measure.childNodes];
+      stopFlash();
+      flashSaved = saved;
+      render([text]);
+      flashTimer = setTimeout(() => {
+        measure.replaceChildren(...saved);
+        stopFlash();
+      }, ms);
     },
     showMaterial(on) {
       box.hidden = !on;

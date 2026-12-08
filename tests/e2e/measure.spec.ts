@@ -368,3 +368,20 @@ test('측정 계산이 예외를 던지면 "측정할 수 없습니다"를 보�
   await tapAt(page, [60, 60, 25]);
   await expect(result(page)).toHaveText('두께 25.00 mm');
 });
+
+test('측정 중 빈 곳을 탭하면 "형상을 탭하세요"를 잠깐 보이고 원래 문구(결과)로 돌아간다', async ({ page }) => {
+  await start(page);
+  await tool(page, 'thickness');
+  await tapAt(page, [60, 60, 25]);
+  await expect(result(page)).toHaveText('두께 25.00 mm');
+  const box = (await page.getByTestId('view').boundingBox())!;
+  await page.touchscreen.tap(box.x + 6, box.y + 6); // 왼쪽 위 구석: 형상 없음
+  await expect(result(page)).toHaveText('형상을 탭하세요');
+  await expect(result(page)).toHaveText('두께 25.00 mm', { timeout: 4000 });
+  expect(await annotationCount(page)).toBe(1);
+  // 진행 중 안내도 같은 방식
+  await tool(page, 'distance');
+  await page.touchscreen.tap(box.x + 6, box.y + 6);
+  await expect(result(page)).toHaveText('형상을 탭하세요');
+  await expect(result(page)).toHaveText('첫 번째 위치를 탭하세요', { timeout: 4000 });
+});
