@@ -49,6 +49,18 @@ const edgeBetween = (ctx: ModelCtx, part: number, f1: number, f2: number): Pick 
   const e = edges[i];
   return { part, type: 'edge', edge: i, point: e.points[0] };
 };
+/** 여러 Part를 면 하나하나 그대로 이어 붙인 Part 하나로 */
+function mergeParts(...parts: Part[]): Part {
+  const pos: number[] = [], idx: number[] = [];
+  const faces: { first: number; last: number }[] = [];
+  for (const p of parts) {
+    const v0 = pos.length / 3, t0 = idx.length / 3;
+    pos.push(...p.positions);
+    idx.push(...Array.from(p.indices, (i) => i + v0));
+    for (const f of p.faces) faces.push({ first: f.first + t0, last: f.last + t0 });
+  }
+  return { name: 'merged', positions: new Float64Array(pos), indices: new Uint32Array(idx), faces, color: null };
+}
 const vertexPick = (part: number, point: Vec3): Pick => ({ part, type: 'vertex', point });
 
 describe('거리', () => {
@@ -150,6 +162,30 @@ describe('두께', () => {
     expect(reason(measureThickness(ctx, facePick(ctx, 0, 0)))).toBe('반대편 면을 찾지 못했습니다');
   });
 
+  test('두께: makeTube 안쪽 면(안쪽으로 감긴 면) → 5 (approx), 구멍 폭 30이 아님', () => {
+    const ctx = ctxOf(makeTube(20, 15, 100, 256));
+    const v = val(measureThickness(ctx, facePick(ctx, 0, 1)), '두께');
+    expect(Math.abs(v.value - 5) / 5).toBeLessThan(1e-3);
+    expect(v.approx).toBe(true);
+  });
+
+  test('두께: 벽 둘 사이 틈, 한 벽의 틈 쪽 면이 반대로 감김 → 벽 두께 2, 틈 8이 아님', () => {
+    // 벽 A: x 0..2, 벽 B: x 10..12. A의 +X 면(틈 쪽, 면 1)을 반대로 감는다.
+    const a = makeBox(2, 3, 4);
+    const b = transformPart(makeBox(2, 3, 4), [0, 0, 1], 0, [10, 0, 0]);
+    const part = mergeParts(a, b);
+    for (let t = part.faces[1].first; t <= part.faces[1].last; t++) {
+      const i = part.indices;
+      [i[3 * t + 1], i[3 * t + 2]] = [i[3 * t + 2], i[3 * t + 1]];
+    }
+    const ctx = ctxOf(part);
+    const r = measureThickness(ctx, facePick(ctx, 0, 1, [2, 1, 1]));
+    expect(val(r, '두께').value).toBeCloseTo(2, 9);
+    expect(val(r, '두께').approx).toBe(false);
+    // 바르게 감긴 B의 틈 쪽 면(-X, 면 6)도 벽 두께
+    expect(val(measureThickness(ctx, facePick(ctx, 0, 6, [10, 1, 1])), '두께').value).toBeCloseTo(2, 9);
+  });
+
   test('두께: 면이 아닌 것 → "면을 선택하세요"', () => {
     const ctx = ctxOf(makeBox(2, 3, 4));
     expect(reason(measureThickness(ctx, vertexPick(0, [0, 0, 0])))).toBe('면을 선택하세요');
@@ -191,6 +227,13 @@ describe('각도', () => {
     const ctx = ctxOf(makeBox(2, 3, 4));
     const r = measureAngle(ctx, edgeBetween(ctx, 0, 0, 2), edgeBetween(ctx, 0, 0, 4));
     expect(val(r, '각도').value).toBeCloseTo(90, 9);
+  });
+
+  test('각도: 평면과 직선 → 직선과 평면 사이 각 (평면 위 직선 0, 법선 방향 직선 90)', () => {
+    const ctx = ctxOf(makeBox(2, 3, 4));
+    const zEdge = edgeBetween(ctx, 0, 0, 2); // -X ∩ -Y, Z 방향
+    expect(val(measureAngle(ctx, facePick(ctx, 0, 0), zEdge), '각도').value).toBeCloseTo(0, 9);
+    expect(val(measureAngle(ctx, zEdge, facePick(ctx, 0, 5)), '각도').value).toBeCloseTo(90, 9);
   });
 
   test('각도: 원통 면 → "평면이나 직선 모서리를 선택하세요"', () => {
