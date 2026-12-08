@@ -31,11 +31,20 @@ export function attachGestures(
   let timer: ReturnType<typeof setTimeout> | undefined;
   let pinch: { center: Pt; dist: number } | null = null;
   let mag: Magnifier | null = null;
+  let magAt: Pt | null = null; // 확대창이 떠 있는 손가락 위치
   const showMag = (p: Pt) => {
     if (!(canvas instanceof HTMLCanvasElement)) return;
+    magAt = p;
     (mag ??= new Magnifier()).show(p.x, p.y, canvas);
   };
-  const hideMag = () => mag?.hide();
+  const hideMag = () => {
+    magAt = null;
+    mag?.hide();
+  };
+  // 강조는 다음 프레임에 그려지므로, 화면을 다시 그린 뒤 확대창도 다시 그린다(한 프레임 늦은 모습 방지)
+  const offRender = viewer.onRender(() => {
+    if (magAt && mag && canvas instanceof HTMLCanvasElement) mag.show(magAt.x, magAt.y, canvas);
+  });
 
   const local = (e: PointerEvent): Pt => {
     const r = canvas.getBoundingClientRect();
@@ -152,6 +161,7 @@ export function attachGestures(
   return () => {
     clearTimer();
     cancelAim();
+    offRender();
     mag?.destroy();
     canvas.removeEventListener('pointerdown', down);
     canvas.removeEventListener('pointermove', move);

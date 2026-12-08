@@ -143,9 +143,13 @@ export class Viewer {
     });
   }
 
-  /** 다시 그릴 때마다(카메라가 바뀌었을 수 있음) 불린다. 화면 위 글자 위치 갱신용 */
-  onRender(f: () => void): void {
+  /** 다시 그릴 때마다(카메라가 바뀌었을 수 있음) 불린다. 화면 위 글자·확대창 갱신용. 반환값은 해제 함수 */
+  onRender(f: () => void): () => void {
     this.renderListeners.push(f);
+    return () => {
+      const i = this.renderListeners.indexOf(f);
+      if (i >= 0) this.renderListeners.splice(i, 1);
+    };
   }
 
   rotateBy(dx: number, dy: number): void {

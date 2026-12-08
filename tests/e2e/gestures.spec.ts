@@ -168,3 +168,26 @@ for (const [name, at] of [
     await expect(mag).toBeHidden();
   });
 }
+
+test('조준을 시작하고 가만히 있어도 확대창에 지금 붙을 대상 강조(주황)가 보인다', async ({ page }) => {
+  await openBlock(page);
+  await page.getByTestId('tool-thickness').click();
+  const cdp = await page.context().newCDPSession(page);
+  const s = await page.evaluate(() => (window as any).__stp.viewer.project([60, 60, 25]));
+  const box = (await page.getByTestId('view').boundingBox())!;
+  const p = { x: box.x + s.x, y: box.y + s.y };
+  await touch(cdp, 'touchStart', [p]);
+  await page.waitForTimeout(450);
+  await expect(page.getByTestId('magnifier')).toBeVisible();
+  // 강조를 그린 프레임 뒤까지 기다린다 (손가락은 움직이지 않음)
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r)))));
+  const orange = await page.evaluate(() => {
+    const c = document.querySelector<HTMLCanvasElement>('[data-testid=magnifier]')!;
+    const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+    let n = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i]! > 200 && d[i + 1]! > 100 && d[i + 1]! < 180 && d[i + 2]! < 90) n++;
+    return n;
+  });
+  await touch(cdp, 'touchEnd', []);
+  expect(orange).toBeGreaterThan(20);
+});
