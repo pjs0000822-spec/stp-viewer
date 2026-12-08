@@ -14,6 +14,8 @@ export type EdgeClass =
 export const FULL_SWEEP = 2 * Math.PI - 0.02;
 
 const TWO_PI = 2 * Math.PI;
+/** 반지름 표준 불확도 σr = tol·√C[r,r] (C = (JᵀJ)⁻¹) 가 이보다 크면 반지름을 정확값으로 볼 수 없다 (mm) */
+const MAX_RADIUS_SIGMA = 0.005;
 const OTHER = { kind: 'other' } as const;
 
 /**
@@ -173,7 +175,9 @@ export function classifyFace(part: Part, face: number): FaceClass {
   if (!(values[2] > 0) || values[0] / values[2] >= 1e-2) return OTHER;
   const fit = fitCylinder(verts, vectors[0]);
   if (!fit) return OTHER;
-  const { axis, center, r } = fit;
+  const { axis, center, r, crr } = fit;
+  // 좁은 원호에서는 잔차가 작아도 반지름이 잘 정해지지 않는다
+  if (tol * Math.sqrt(crr) > MAX_RADIUS_SIGMA) return OTHER;
   const [u, v] = basis(axis);
   let lo = Infinity, hi = -Infinity;
   const angles: number[] = [];
@@ -226,7 +230,7 @@ function solveN(A: number[][], b: number[]): number[] | null {
  * 축 방향(2) + 축 위치(2) + 반지름(1)을 반지름 잔차 |(p−c)×a| − r 의 Gauss–Newton으로 다듬는다.
  * 축 위치 c는 매 단계 꼭짓점들의 축 방향 평균 위치로 옮겨 둔다.
  */
-function fitCylinder(verts: Vec3[], a0: Vec3): { axis: Vec3; center: Vec3; r: number } | null {
+function fitCylinder(verts: Vec3[], a0: Vec3): { axis: Vec3; center: Vec3; r: number; crr: number } | null {
   const o = centroid(verts);
   const [u0, v0] = basis(a0);
   const c0 = kasa(verts.map((p): [number, number] => [dot(sub(p, o), u0), dot(sub(p, o), v0)]));
@@ -245,23 +249,7 @@ function fitCylinder(verts: Vec3[], a0: Vec3): { axis: Vec3; center: Vec3; r: nu
   let err = residuals(axis, center, r);
   for (let it = 0; it < 30 && err > 0; it++) {
     const [u, v] = basis(axis);
-    const JTJ = Array.from({ length: 5 }, () => [0, 0, 0, 0, 0]);
-    const JTr = [0, 0, 0, 0, 0];
-    for (const p of verts) {
-      const d = sub(p, center);
-      const h = dot(d, axis);
-      const w = sub(d, scale(axis, h));
-      const rho = length(w);
-      if (rho === 0) continue;
-      const wh = scale(w, 1 / rho);
-      const wu = dot(wh, u), wv = dot(wh, v);
-      const J = [-h * wu, -h * wv, -wu, -wv, -1];
-      const res = rho - r;
-      for (let i = 0; i < 5; i++) {
-        JTr[i] += J[i] * res;
-        for (let j = 0; j < 5; j++) JTJ[i][j] += J[i] * J[j];
-      }
-    }
+    const { JTJ, JTr } = cylinderNormalEq(verts, axis, center, r);
     const step = solveN(JTJ, JTr.map((x) => -x));
     if (!step) break;
     const nAxis = normalize(add(axis, add(scale(u, step[0]), scale(v, step[1]))));
@@ -279,7 +267,39 @@ function fitCylinder(verts: Vec3[], a0: Vec3): { axis: Vec3; center: Vec3; r: nu
     if (done) break;
   }
   if (!(r > 0) || !Number.isFinite(r)) return null;
-  return { axis, center, r };
+  return { axis, center, r, crr: radiusVariance(cylinderNormalEq(verts, axis, center, r).JTJ) };
+}
+
+/** 원통 5변수(축 기울기 2, 축 위치 2, 반지름)의 JᵀJ, Jᵀr. 잔차 = |(p−c)×a| − r */
+function cylinderNormalEq(verts: Vec3[], axis: Vec3, center: Vec3, r: number) {
+  const [u, v] = basis(axis);
+  const JTJ = Array.from({ length: 5 }, () => [0, 0, 0, 0, 0]);
+  const JTr = [0, 0, 0, 0, 0];
+  for (const p of verts) {
+    const d = sub(p, center);
+    const h = dot(d, axis);
+    const w = sub(d, scale(axis, h));
+    const rho = length(w);
+    if (rho === 0) continue;
+    const wh = scale(w, 1 / rho);
+    const wu = dot(wh, u), wv = dot(wh, v);
+    const J = [-h * wu, -h * wv, -wu, -wv, -1];
+    const res = rho - r;
+    for (let i = 0; i < 5; i++) {
+      JTr[i] += J[i] * res;
+      for (let j = 0; j < 5; j++) JTJ[i][j] += J[i] * J[j];
+    }
+  }
+  return { JTJ, JTr };
+}
+
+/** C = (JᵀJ)⁻¹ 의 마지막(반지름) 대각 성분. 특이하면 Infinity */
+function radiusVariance(JTJ: number[][]): number {
+  const n = JTJ.length;
+  const e = new Array(n).fill(0);
+  e[n - 1] = 1;
+  const x = solveN(JTJ, e);
+  return x && x[n - 1] > 0 && Number.isFinite(x[n - 1]) ? x[n - 1] : Infinity;
 }
 
 /**
@@ -308,10 +328,15 @@ export function fitCircle(points: Vec3[], closed = false): EdgeClass {
   const c = kasa(pts2);
   if (!c) return OTHER;
   const angles: number[] = [];
+  const JTJ = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
   for (const [x, y] of pts2) {
-    if (Math.abs(Math.hypot(x - c.cx, y - c.cy) - c.r) >= tol) return OTHER;
+    const rho = Math.hypot(x - c.cx, y - c.cy);
+    if (Math.abs(rho - c.r) >= tol || rho === 0) return OTHER;
     angles.push(Math.atan2(y - c.cy, x - c.cx));
+    const J = [-(x - c.cx) / rho, -(y - c.cy) / rho, -1]; // 변수: 중심 x, y, 반지름
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) JTJ[i][j] += J[i] * J[j];
   }
+  if (tol * Math.sqrt(radiusVariance(JTJ)) > MAX_RADIUS_SIGMA) return OTHER; // 짧은 원호
   return {
     kind: 'circle',
     center: add(o, add(scale(u, c.cx), scale(v, c.cy))),

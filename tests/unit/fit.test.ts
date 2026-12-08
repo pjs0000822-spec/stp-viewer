@@ -3,6 +3,7 @@ import { classifyEdge, classifyFace, fitCircle, FULL_SWEEP } from '../../src/geo
 import { buildTopology } from '../../src/geom/topology';
 import { dot } from '../../src/geom/vec';
 import type { Vec3 } from '../../src/geom/types';
+import type { Part } from '../../src/geom/types';
 import { makeBox, makeCylinder } from '../helpers/shapes';
 import {
   makeConePatch, makeCylinderPatch, makeDraftCone, makeSpherePatch, makeStaggeredCylinder, makeTorusFillet, transformPart,
@@ -53,7 +54,7 @@ test('기울어진 축(임의 회전)의 원통도 radius가 1e-6 이내', () =>
 });
 
 test('1/4 원통 조각(R5): cylinder, sweep ≈ π/2 ± 0.05', () => {
-  const c = classifyFace(makeCylinderPatch(5, 10, 0, Math.PI / 2, 12), 0);
+  const c = classifyFace(makeCylinderPatch(5, 10, 0, Math.PI / 2, 12, 4), 0); // 65 꼭짓점: 실제 블록 필렛(66)과 비슷한 밀도
   expect(c.kind).toBe('cylinder');
   if (c.kind !== 'cylinder') return;
   expect(Math.abs(c.radius - 5)).toBeLessThan(1e-6);
@@ -159,4 +160,46 @@ test('원뿔 R10 L30, 드래프트 1°, 0.2°, 0.05°: other', () => {
 
 test('토러스 필렛: other', () => {
   expect(classifyFace(makeTorusFillet(20, 3, 48, 8), 0).kind).toBe('other');
+});
+
+/** R50 원통 조각: 각도 −S/2..S/2 를 6분할, 높이 20 (3행). dev(i) = 반지름 편차, f32 = float32 반올림 */
+function narrowR50(deg: number, dev: (i: number) => number, offset = 0, f32 = false): Part {
+  const S = (deg * Math.PI) / 180;
+  const pos: number[] = [], idx: number[] = [];
+  for (let j = 0; j <= 2; j++)
+    for (let i = 0; i <= 6; i++) {
+      const a = (S * i) / 6 - S / 2, rr = 50 + dev(i);
+      const p = [offset + rr * Math.cos(a), offset + rr * Math.sin(a), offset + 10 * j];
+      pos.push(...p.map((x) => (f32 ? Math.fround(x) : x)));
+    }
+  const id = (i: number, j: number) => j * 7 + i;
+  for (let j = 0; j < 2; j++)
+    for (let i = 0; i < 6; i++) idx.push(id(i, j), id(i + 1, j), id(i + 1, j + 1), id(i, j), id(i + 1, j + 1), id(i, j + 1));
+  return { name: 'narrow', positions: new Float64Array(pos), indices: new Uint32Array(idx), faces: [{ first: 0, last: 23 }], color: null };
+}
+
+test('좁은 R50 조각(5°, 10°)에 0.003mm 반지름 편차: 반지름이 정해지지 않으므로 other', () => {
+  for (const deg of [5, 10])
+    expect(classifyFace(narrowR50(deg, (i) => 0.003 * Math.cos((Math.PI * i) / 3)), 0).kind).toBe('other');
+});
+
+test('정확한 R50 float32 조각(오프셋 300, 5°): other 이거나 반지름 0.005 이내', () => {
+  const c = classifyFace(narrowR50(5, () => 0, 300, true), 0);
+  if (c.kind === 'cylinder') expect(Math.abs(c.radius - 50)).toBeLessThan(0.005);
+  else expect(c.kind).toBe('other');
+});
+
+test('Ø8 구멍(한 바퀴)은 그대로 cylinder', () => {
+  const c = classifyFace(makeCylinder(4, 12, 32), 0);
+  expect(c.kind).toBe('cylinder');
+  if (c.kind === 'cylinder') expect(Math.abs(c.radius - 4)).toBeLessThan(1e-6);
+});
+
+test('짧은 원호 모서리(R50, 8°)에 0.003mm 편차: other', () => {
+  const pts: Vec3[] = [];
+  for (let i = 0; i <= 8; i++) {
+    const a = ((8 * Math.PI) / 180) * (i / 8), rr = 50 + 0.003 * Math.cos((Math.PI * i) / 4);
+    pts.push([rr * Math.cos(a), rr * Math.sin(a), 0]);
+  }
+  expect(classifyEdge({ faces: [0, 1], points: pts, closed: false }).kind).toBe('other');
 });
