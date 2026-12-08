@@ -20,6 +20,8 @@ const VIEWS: { id: StdView; name: string }[] = [
 
 export interface ToolbarHandlers {
   onFile(file: File): void;
+  /** 파일 고르기 전·고른 뒤 부른다. true면 (새 버전으로 새로고침 중이라) 열지 않는다 */
+  beforeOpen?(): boolean;
   onFit(): void;
   onView(v: StdView): void;
   onTool(t: Tool | null): void;
@@ -35,11 +37,15 @@ export function createToolbar(h: ToolbarHandlers) {
     <input type="file" data-testid="file-input" accept=".stp,.step,.STP,.STEP" hidden />`;
   const fileName = top.querySelector<HTMLSpanElement>('.file-name')!;
   const input = top.querySelector<HTMLInputElement>('input')!;
-  top.querySelector('button')!.addEventListener('click', () => input.click());
+  top.querySelector('button')!.addEventListener('click', () => {
+    if (h.beforeOpen?.()) return;
+    input.click();
+  });
   input.addEventListener('change', () => {
     const f = input.files?.[0];
     input.value = ''; // 같은 파일을 다시 골라도 change가 오도록
-    if (f) h.onFile(f);
+    // 고르는 동안 새 버전이 들어왔으면 옛 워커를 만들지 않고 새로고침한다 (다시 열어 달라고 알린다)
+    if (f && !h.beforeOpen?.()) h.onFile(f);
   });
 
   const side = document.createElement('div');

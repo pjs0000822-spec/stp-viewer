@@ -21,7 +21,10 @@ declare global {
   }
 }
 
-window.__stp = createApp(document.querySelector<HTMLDivElement>('#app')!);
+import { registerServiceWorker, takeUpdateNotice } from './pwa';
 
-import { registerServiceWorker } from './pwa';
-registerServiceWorker(() => !!window.__stp?.ctx);
+const sw = registerServiceWorker(() => !!window.__stp?.ctx);
+window.__stp = createApp(document.querySelector<HTMLDivElement>('#app')!, {
+  beforeOpen: sw.beforeOpen,
+  notice: takeUpdateNotice() ? '새 버전으로 바뀌었습니다. 파일을 다시 열어 주세요.' : undefined,
+});

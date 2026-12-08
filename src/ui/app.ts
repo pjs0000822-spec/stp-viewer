@@ -61,11 +61,19 @@ function saveMaterial(id: string, custom: string): void {
   }
 }
 
+export interface AppOptions {
+  /** 파일을 열기 전에 부른다. true면 열지 않는다 (서비스 워커 업데이트로 새로고침 중) */
+  beforeOpen?(): boolean;
+  /** 처음 화면 안내 대신 보일 문구 */
+  notice?: string;
+}
+
 /** 화면 전체를 만들고 측정 흐름을 잇는다 */
-export function createApp(root: HTMLElement) {
+export function createApp(root: HTMLElement, opts: AppOptions = {}) {
   root.classList.add('app');
   const toolbar = createToolbar({
     onFile: (f) => openFile(f),
+    beforeOpen: opts.beforeOpen,
     onFit: () => viewer.fit(),
     onView: (v) => viewer.setView(v),
     onTool: (t) => selectTool(t),
@@ -86,11 +94,12 @@ export function createApp(root: HTMLElement) {
     <canvas data-testid="view"></canvas>
     <div class="overlay"></div>
     <div class="loading" data-testid="loading" role="status" hidden><span class="spinner"></span>여는 중…</div>
-    <div class="empty-hint">[열기]를 눌러 STP 파일을 고르세요</div>`;
+    <div class="empty-hint" data-testid="empty-hint">[열기]를 눌러 STP 파일을 고르세요</div>`;
   const canvas = stage.querySelector('canvas')!;
   const overlay = stage.querySelector<HTMLDivElement>('.overlay')!;
   const loading = stage.querySelector<HTMLDivElement>('.loading')!;
   const emptyHint = stage.querySelector<HTMLDivElement>('.empty-hint')!;
+  if (opts.notice) emptyHint.textContent = opts.notice;
   stage.appendChild(toolbar.side);
 
   const banner = document.createElement('div');
